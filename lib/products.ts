@@ -145,7 +145,7 @@ export const products: Product[] = [
     slug: "whole-bean-500g",
     name: "Maison Specialty",
     variant: "Whole Bean · 500g",
-    priceVnd: 365000,
+    priceVnd: 370000,
     form: "whole-bean",
     image: "/assets/whole-bean-bag-image-english.png",
     imageAlt:
@@ -203,7 +203,7 @@ export const products: Product[] = [
     slug: "whole-bean-1kg",
     name: "Maison Specialty",
     variant: "Whole Bean · 1 kg",
-    priceVnd: 700000,
+    priceVnd: 720000,
     badge: "Tiết kiệm nhất",
     form: "whole-bean",
     image: "/assets/whole-bean-bag-image-english.png",
