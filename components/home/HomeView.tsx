@@ -23,6 +23,8 @@ const heroImages2 = [
   "/assets/coffee-expo/maison-expo-9.jpg",
   "/assets/coffee-expo/maison-expo-12.jpg",
   "/assets/coffee-expo/maison-expo-10.jpg",
+  "/assets/coffee-expo/maison-ciie-shanghai.jpg",
+  "/assets/coffee-expo/maison-cafe-show-hanoi-2026.jpg",
 ];
 
 export function HomeView({ locale }: { locale: Locale }) {
