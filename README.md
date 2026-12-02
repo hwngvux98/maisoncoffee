@@ -18,6 +18,7 @@ Copy `.env.example` to `.env.local` and fill in:
 | Variable | Required for | Notes |
 | --- | --- | --- |
 | `RESEND_API_KEY` | `/api/wholesale` route | Sends the wholesale sample-kit request email via [Resend](https://resend.com). Without it the form returns a real error state (the failure path is intentional, not a bug). |
+| `ADMIN_PASSWORD` | `/admin` ERP | Shared password for the internal ERP. Required in production; dev falls back to `maison-admin`. Changing it signs everyone out. |
 | `NEXT_PUBLIC_SITE_URL` | SEO metadata, sitemap, JSON-LD | Falls back to `https://maisoncoffeevn.com`, the production domain. |
 
 ## Structure
@@ -28,6 +29,25 @@ Copy `.env.example` to `.env.local` and fill in:
 - `lib/products.ts` — typed product catalog (single source of truth for both locales)
 - `lib/cart-store.ts` — Zustand cart store, persisted to `localStorage`
 - `app/api/wholesale/route.ts` — Zod-validated wholesale form handler, sends via Resend
+
+## ERP (`/admin`)
+
+An internal operations system (Vietnamese UI) for running the business, behind a password (`ADMIN_PASSWORD`, enforced by `proxy.ts` and re-checked in `app/admin/(erp)/layout.tsx`).
+
+| Module | Route | What it does |
+| --- | --- | --- |
+| Tổng quan | `/admin` | Revenue, gross/net profit, cash, receivables/payables, 6-month revenue chart, sales by channel, pending orders, low-stock alerts |
+| Đơn hàng | `/admin/orders` | Orders from website / store / Shopee / TikTok / B2B; draft → confirmed → shipping → completed / cancelled; confirming deducts stock, cancelling returns it; receipts, printable order, CSV export |
+| Khách hàng | `/admin/customers` | Retail, cafés, wholesale and agents with purchase history, average order value and outstanding balance |
+| Kho & sản xuất | `/admin/inventory` | Finished goods and materials, weighted-average cost, reorder points, stock card per item, roasting/packing production orders driven by a bill of materials, stock counts/adjustments |
+| Mua hàng | `/admin/purchases` | Suppliers, purchase orders, goods receipt (updates cost), supplier payments |
+| Tài chính | `/admin/finance` | Cash/bank/e-wallet book, receipts & payments, internal transfers, AR aging, AP, monthly cash-flow statement |
+| Kế toán | `/admin/accounting` | Double-entry general ledger generated automatically from the documents above (simplified TT133 chart of accounts): P&L, balance sheet, trial balance, general journal, account ledger, CSV export |
+| Cài đặt | `/admin/settings` | Company info, cash accounts and opening balances, JSON backup/restore, reset to demo or blank data |
+
+Code lives in `lib/erp/*` (domain model, pure business operations in `ops.ts`, ledger in `ledger.ts`, demo seed in `seed.ts`) and `components/erp/*` (UI).
+
+**Storage — read before going live:** data is currently stored in the browser's `localStorage` (Zustand persist), so every device has its own copy and clearing browser data deletes it. Use *Cài đặt → Tải file sao lưu* regularly. To share data between staff and devices, put a server database behind the `useErp` store (`lib/erp/store.ts`). Every mutation already goes through the pure functions in `lib/erp/ops.ts`, so they can move to Server Actions unchanged. On first open the ERP loads about 6 months of fictional demo data; use *Bắt đầu với dữ liệu trống* to start with real data.
 
 ## Checkout integration seam
 

@@ -1,0 +1,213 @@
+/**
+ * Maison Coffee ERP — domain model.
+ *
+ * Source documents (orders, purchases, production batches, cash vouchers,
+ * stock adjustments) are the only things stored. Stock on hand, receivables,
+ * payables, cash balances and the general ledger are all derived from them
+ * (see `ledger.ts` and `selectors.ts`), so every report stays consistent.
+ */
+
+export type ISODate = string; // YYYY-MM-DD
+
+export type ItemKind = "finished" | "material";
+
+export interface BomLine {
+  itemId: string;
+  qty: number; // input quantity per 1 unit of output
+}
+
+export interface Item {
+  id: string;
+  sku: string;
+  name: string;
+  kind: ItemKind;
+  unit: string;
+  /** Selling price (finished goods only). */
+  price: number;
+  /** Weighted average cost, updated on every inbound movement. */
+  avgCost: number;
+  reorderPoint: number;
+  /** Link to the storefront catalog (lib/products.ts). */
+  productSlug?: string;
+  /** Bill of materials used by production batches. */
+  bom?: BomLine[];
+  active: boolean;
+}
+
+export type StockMoveKind =
+  | "opening"
+  | "purchase"
+  | "sale"
+  | "production_in"
+  | "production_out"
+  | "adjust";
+
+export interface StockMove {
+  id: string;
+  date: ISODate;
+  itemId: string;
+  /** Signed: positive = in, negative = out. */
+  qty: number;
+  unitCost: number;
+  kind: StockMoveKind;
+  refId?: string;
+  note?: string;
+}
+
+export type CustomerType = "retail" | "cafe" | "wholesale" | "agent";
+
+export interface Customer {
+  id: string;
+  code: string;
+  name: string;
+  type: CustomerType;
+  phone: string;
+  email: string;
+  address: string;
+  taxCode: string;
+  note: string;
+  createdAt: ISODate;
+}
+
+export type SalesChannel = "website" | "store" | "shopee" | "tiktok" | "b2b";
+
+export type OrderStatus =
+  | "draft"
+  | "confirmed"
+  | "shipping"
+  | "completed"
+  | "cancelled";
+
+export interface OrderLine {
+  itemId: string;
+  qty: number;
+  price: number;
+}
+
+export interface Order {
+  id: string;
+  code: string;
+  date: ISODate;
+  customerId: string;
+  channel: SalesChannel;
+  lines: OrderLine[];
+  discount: number;
+  shippingFee: number;
+  vatRate: number; // e.g. 0, 0.08, 0.1
+  status: OrderStatus;
+  note: string;
+}
+
+export interface Supplier {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  address: string;
+  note: string;
+}
+
+export type PurchaseStatus = "ordered" | "received" | "cancelled";
+
+export interface PurchaseLine {
+  itemId: string;
+  qty: number;
+  unitCost: number;
+}
+
+export interface Purchase {
+  id: string;
+  code: string;
+  date: ISODate;
+  receivedDate?: ISODate;
+  supplierId: string;
+  lines: PurchaseLine[];
+  status: PurchaseStatus;
+  note: string;
+}
+
+export interface ProductionBatch {
+  id: string;
+  code: string;
+  date: ISODate;
+  outputItemId: string;
+  qty: number;
+  inputs: BomLine[];
+  /** Total cost of inputs consumed, fixed at the time of production. */
+  totalCost: number;
+  note: string;
+}
+
+export interface StockAdjustment {
+  id: string;
+  code: string;
+  date: ISODate;
+  itemId: string;
+  qty: number; // signed
+  unitCost: number;
+  reason: string;
+}
+
+export type CashAccountKind = "cash" | "bank" | "ewallet";
+
+export interface CashAccount {
+  id: string;
+  name: string;
+  kind: CashAccountKind;
+  openingBalance: number;
+}
+
+export type VoucherCategory =
+  | "sale_receipt" // thu tiền khách hàng (gắn đơn hàng)
+  | "supplier_payment" // trả tiền nhà cung cấp (gắn phiếu nhập)
+  | "expense_selling" // chi phí bán hàng (641)
+  | "expense_admin" // chi phí quản lý (642)
+  | "tax_payment" // nộp thuế (333)
+  | "capital" // góp vốn (411)
+  | "other_income" // thu nhập khác (711)
+  | "transfer_in"
+  | "transfer_out";
+
+export interface CashVoucher {
+  id: string;
+  code: string;
+  date: ISODate;
+  direction: "in" | "out";
+  accountId: string;
+  amount: number;
+  category: VoucherCategory;
+  /** Sub-category label for expenses: Lương, Thuê mặt bằng, Marketing… */
+  label: string;
+  refType?: "order" | "purchase";
+  refId?: string;
+  /** Pairs the two halves of an internal transfer. */
+  transferId?: string;
+  party: string;
+  note: string;
+}
+
+export interface CompanyInfo {
+  name: string;
+  taxCode: string;
+  address: string;
+  phone: string;
+  email: string;
+}
+
+export interface ErpData {
+  version: 1;
+  company: CompanyInfo;
+  /** Date of opening balances (cash accounts + "opening" stock moves). */
+  openingDate: ISODate;
+  items: Item[];
+  stockMoves: StockMove[];
+  customers: Customer[];
+  orders: Order[];
+  suppliers: Supplier[];
+  purchases: Purchase[];
+  production: ProductionBatch[];
+  adjustments: StockAdjustment[];
+  cashAccounts: CashAccount[];
+  vouchers: CashVoucher[];
+  counters: Record<string, number>;
+}
