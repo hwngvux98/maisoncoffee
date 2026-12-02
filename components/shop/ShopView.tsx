@@ -1,11 +1,12 @@
 import { Container } from "@/components/Container";
 import { Reveal } from "@/components/Reveal";
 import { ProductCard } from "@/components/ProductCard";
-import { products } from "@/lib/products";
+import { getStoreProducts } from "@/lib/storefront/products";
 import { getDictionary, type Locale } from "@/lib/i18n";
 
-export function ShopView({ locale }: { locale: Locale }) {
+export async function ShopView({ locale }: { locale: Locale }) {
   const dict = getDictionary(locale);
+  const products = await getStoreProducts();
 
   return (
     <>
@@ -31,6 +32,7 @@ export function ShopView({ locale }: { locale: Locale }) {
                   locale={locale}
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
+                  soldOutLabel={dict.shop.soldOut}
                 />
               </Reveal>
             ))}

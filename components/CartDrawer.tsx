@@ -8,6 +8,7 @@ import { getProductBySlug } from "@/lib/products";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { useOverlay } from "@/lib/use-overlay";
+import { useCanBuy, useLivePrice } from "@/components/StoreCatalogProvider";
 
 export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary["cart"] }) {
   const isOpen = useCartStore((state) => state.isDrawerOpen);
@@ -18,7 +19,9 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
 
   const panelRef = useOverlay(isOpen, closeDrawer);
 
-  const subtotal = cartSubtotal(items);
+  const priceOf = useLivePrice();
+  const canBuy = useCanBuy();
+  const subtotal = cartSubtotal(items, priceOf);
 
   return (
     <div
@@ -83,6 +86,9 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                     <div className="flex flex-1 flex-col gap-1">
                       <p className="font-display text-body-lg text-green-700">{product.name}</p>
                       <p className="text-body-sm text-ink-500">{product.variant}</p>
+                      {!canBuy(line.slug, line.quantity) && (
+                        <p className="text-body-sm font-medium text-flag-red">{dict.soldOut}</p>
+                      )}
                       <div className="mt-auto flex items-center justify-between">
                         <div
                           className="inline-flex items-center rounded-pill border border-line"
@@ -108,7 +114,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                           </button>
                         </div>
                         <p className="text-body-sm font-medium text-ink-900">
-                          {formatVnd(product.priceVnd * line.quantity)}
+                          {formatVnd(priceOf(line.slug) * line.quantity)}
                         </p>
                       </div>
                       <button

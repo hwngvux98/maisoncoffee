@@ -58,25 +58,16 @@ export const useCartStore = create<CartState>()(
   )
 );
 
-export function cartSubtotal(items: CartLine[]): number {
-  return items.reduce((total, line) => {
-    const product = getProductBySlug(line.slug);
-    return product ? total + product.priceVnd * line.quantity : total;
-  }, 0);
+export function cartSubtotal(
+  items: CartLine[],
+  priceOf: (slug: string) => number = (slug) => getProductBySlug(slug)?.priceVnd ?? 0
+): number {
+  return items.reduce((total, line) => total + priceOf(line.slug) * line.quantity, 0);
 }
 
 export function cartCount(items: CartLine[]): number {
   return items.reduce((total, line) => total + line.quantity, 0);
 }
 
-/**
- * Checkout integration seam: a real checkout provider (Stripe, VNPay, MoMo)
- * hooks in here. Swap this function's implementation to redirect to a
- * hosted checkout / create a payment session — nothing else in the cart
- * layer needs to change.
- */
-export function beginCheckout(items: CartLine[]): never {
-  throw new Error(
-    `Checkout is not yet configured. Wire a provider in lib/cart-store.ts#beginCheckout (${items.length} line item(s) ready).`
-  );
-}
+// Checkout: /checkout places the order into the ERP (app/checkout-actions.ts).
+// An online payment provider (VNPay, MoMo, Stripe…) would hook in after that order is created.

@@ -1,6 +1,8 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { revalidateTag } from "next/cache";
+import { CATALOG_TAG } from "@/lib/storefront/catalog";
 import { SESSION_COOKIE, USER_COOKIE, isValidSession } from "@/lib/erp/auth";
 import { COMMAND_TYPES, type Command } from "@/lib/erp/commands";
 import {
@@ -55,7 +57,10 @@ export async function runCommand(cmd: Command): Promise<ExecOutcome> {
   }
   if (!cmd || typeof cmd !== "object" || !COMMAND_TYPES.has(cmd.type)) return { ok: false, error: "Thao tác không hợp lệ." };
   try {
-    return await executeCommand(cmd, actor);
+    const result = await executeCommand(cmd, actor);
+    // Prices, stock and store settings feed the website: refresh its cached catalog.
+    if (result.ok) revalidateTag(CATALOG_TAG, "max");
+    return result;
   } catch (e) {
     console.error("[erp] command failed", cmd.type, e);
     return { ok: false, error: "Lỗi máy chủ khi lưu dữ liệu. Vui lòng thử lại." };
@@ -76,5 +81,7 @@ export async function restoreSnapshot(id: string): Promise<ExecOutcome> {
   const actor = await requireSession();
   const data = await readSnapshotData(String(id));
   if (!data) return { ok: false, error: "Không tìm thấy bản lưu." };
-  return executeCommand({ type: "import", data }, actor);
+  const result = await executeCommand({ type: "import", data }, actor);
+  if (result.ok) revalidateTag(CATALOG_TAG, "max");
+  return result;
 }

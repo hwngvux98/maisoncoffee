@@ -67,6 +67,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
     setOpen(false);
   }
 
+  const newWebOrders = useErp((s) => s.data?.orders.filter((o) => o.channel === "website" && o.status === "draft").length ?? 0);
   const isActive = (href: string) => (href === "/admin" ? pathname === "/admin" : pathname.startsWith(href));
 
   const nav = (
@@ -82,6 +83,11 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
         >
           <Icon size={18} strokeWidth={1.8} />
           {label}
+          {href === "/admin/orders" && newWebOrders > 0 && (
+            <span className="ml-auto rounded-full bg-gold-500 px-2 py-0.5 text-[11px] font-semibold text-ink-900" title="Đơn website chờ xác nhận">
+              {newWebOrders}
+            </span>
+          )}
         </Link>
       ))}
       <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">

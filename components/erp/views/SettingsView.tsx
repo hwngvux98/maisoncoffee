@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Cloud, Download, HardDrive, Pencil, Plus, RotateCcw, Upload } from "lucide-react";
-import { uid } from "@/lib/erp/ops";
+import { storeSettings, uid } from "@/lib/erp/ops";
 import { readLocalCopy, useData, useErp } from "@/lib/erp/store";
 import { validateImport } from "@/lib/erp/commands";
 import { activityLog, restoreSnapshot, snapshots } from "@/app/admin/erp-actions";
@@ -10,7 +10,7 @@ import type { LogEntry, SnapshotInfo } from "@/lib/erp/db";
 import { money, todayISO } from "@/lib/erp/format";
 import { CASH_KINDS } from "@/lib/erp/labels";
 import { downloadBlob } from "@/lib/erp/csv";
-import type { CashAccount, CashAccountKind, CompanyInfo, ErpData } from "@/lib/erp/types";
+import type { CashAccount, CashAccountKind, CompanyInfo, ErpData, StoreSettings } from "@/lib/erp/types";
 import { Button, Card, Field, Modal, NumberInput, PageHeader, TableWrap, act, inputClass, td, tdR, th, thR, toast, toastError } from "../ui";
 
 export function SettingsView() {
@@ -59,6 +59,8 @@ export function SettingsView() {
             <Field label="Địa chỉ">{(id) => <input id={id} className={inputClass} value={company.address} onChange={(e) => set("address", e.target.value)} />}</Field>
           </div>
         </Card>
+
+        <StoreCard />
 
         <Card
           title="Tài khoản tiền"
@@ -284,5 +286,61 @@ function RemoteHistory() {
         </div>
       </Card>
     </div>
+  );
+}
+
+function StoreCard() {
+  const data = useData();
+  const mode = useErp((s) => s.mode);
+  const [form, setForm] = useState<StoreSettings>(() => storeSettings(data));
+  const set = <K extends keyof StoreSettings>(k: K, v: StoreSettings[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const webOrders = data.orders.filter((o) => o.channel === "website" && o.status === "draft").length;
+  return (
+    <Card
+      title="Cửa hàng online (website)"
+      className="xl:col-span-2"
+      actions={<Button size="sm" variant="primary" onClick={() => act({ type: "updateStoreSettings", store: form }, "Đã lưu cài đặt cửa hàng.")}>Lưu</Button>}
+    >
+      <div className="space-y-4 p-4 text-sm">
+        <p className={mode === "remote" ? "text-ink-500" : "rounded-lg bg-amber-50 p-3 text-amber-900"}>
+          {mode === "remote"
+            ? "Website maisoncoffeevn đọc giá bán, trạng thái kinh doanh và tồn kho từ ERP (cập nhật trong vài giây sau mỗi thay đổi). Đơn đặt trên website vào mục Đơn hàng ở trạng thái Nháp, kênh Website; người mua tự động được thêm vào Khách hàng."
+            : "Website chỉ kết nối được với ERP khi dùng database dùng chung (DATABASE_URL). Ở chế độ lưu trên trình duyệt, website dùng giá cố định và không nhận đơn online."}
+          {webOrders > 0 && <strong className="ml-1 text-ink-900">Đang có {webOrders} đơn website chờ xác nhận.</strong>}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="flex items-center gap-2 sm:col-span-2">
+            <input type="checkbox" className="h-4 w-4 accent-green-700" checked={form.acceptOnlineOrders} onChange={(e) => set("acceptOnlineOrders", e.target.checked)} />
+            Nhận đơn đặt hàng trên website
+          </label>
+          <label className="flex items-center gap-2 sm:col-span-2">
+            <input type="checkbox" className="h-4 w-4 accent-green-700" checked={form.allowBackorder} onChange={(e) => set("allowBackorder", e.target.checked)} />
+            Cho đặt cả khi hết hàng (đặt trước)
+          </label>
+          <Field label="Phí vận chuyển (đ)">{(id) => <NumberInput id={id} value={form.shippingFee} min={0} step={1000} onChange={(n) => set("shippingFee", n)} />}</Field>
+          <Field label="Miễn phí ship cho đơn từ (đ)" hint="0 = không miễn phí">
+            {(id) => <NumberInput id={id} value={form.freeShippingFrom} min={0} step={10000} onChange={(n) => set("freeShippingFrom", n)} />}
+          </Field>
+          <Field label="Email nhận thông báo đơn mới" className="sm:col-span-2" hint="Cần RESEND_API_KEY; để trống = email liên hệ của website">
+            {(id) => <input id={id} type="email" className={inputClass} value={form.notifyEmail} onChange={(e) => set("notifyEmail", e.target.value)} />}
+          </Field>
+          <Field label="Thông tin chuyển khoản (hiện cho khách chọn chuyển khoản)" className="sm:col-span-2 lg:col-span-4">
+            {(id) => (
+              <textarea
+                id={id}
+                rows={3}
+                className={`${inputClass} h-auto py-2`}
+                placeholder={"Ngân hàng Vietcombank – CN Sơn La\nSố TK: 0123456789\nChủ TK: CONG TY TNHH MAISON COFFEE"}
+                value={form.bankTransferInfo}
+                onChange={(e) => set("bankTransferInfo", e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+        <p className="text-xs text-ink-500">
+          Gắn mặt hàng với trang sản phẩm trên website ở Kho &amp; sản xuất → sửa mặt hàng → “Sản phẩm trên website”. Hình ảnh và mô tả sản phẩm vẫn quản lý trong mã nguồn website.
+        </p>
+      </div>
+    </Card>
   );
 }

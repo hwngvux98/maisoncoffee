@@ -17,6 +17,7 @@ import type {
   Purchase,
   PurchaseLine,
   StockMove,
+  StoreSettings,
   Supplier,
   VoucherCategory,
 } from "./types";
@@ -489,4 +490,128 @@ export function cashBalance(data: ErpData, accountId: string, upTo?: ISODate): n
     bal += v.direction === "in" ? v.amount : -v.amount;
   }
   return bal;
+}
+
+/* ----------------------------------------------------------- online store */
+
+export const DEFAULT_STORE: StoreSettings = {
+  acceptOnlineOrders: true,
+  allowBackorder: false,
+  shippingFee: 30000,
+  freeShippingFrom: 500000,
+  bankTransferInfo: "",
+  notifyEmail: "",
+};
+
+export function storeSettings(data: ErpData): StoreSettings {
+  return { ...DEFAULT_STORE, ...(data.store ?? {}) };
+}
+
+/** Errors a website buyer can see. `code` is mapped to localized text by the storefront. */
+export class StoreError extends ErpError {
+  constructor(public code: "closed" | "unavailable" | "out_of_stock" | "invalid" | "price_changed", public slug?: string) {
+    super(`store:${code}${slug ? `:${slug}` : ""}`);
+  }
+}
+
+export function normalizePhone(raw: string): string {
+  let d = raw.replace(/[^0-9+]/g, "");
+  if (d.startsWith("+84")) d = "0" + d.slice(3);
+  else if (d.startsWith("84") && d.length >= 11) d = "0" + d.slice(2);
+  return d.replace(/\+/g, "");
+}
+
+/** Units of an item that can still be promised: on hand minus draft (unconfirmed) orders. */
+export function availableQty(data: ErpData, itemId: string): number {
+  let reserved = 0;
+  for (const o of data.orders)
+    if (o.status === "draft") for (const l of o.lines) if (l.itemId === itemId) reserved += l.qty;
+  return Math.max(onHand(data, itemId) - reserved, 0);
+}
+
+export function shippingFor(settings: StoreSettings, subtotal: number): number {
+  return settings.freeShippingFrom > 0 && subtotal >= settings.freeShippingFrom ? 0 : settings.shippingFee;
+}
+
+export interface WebOrderInput {
+  date: ISODate;
+  customer: { name: string; phone: string; email: string; address: string };
+  lines: { slug: string; qty: number }[];
+  payment: "cod" | "bank";
+  note: string;
+  /** Total the buyer saw. If prices or shipping changed since, the order is refused. */
+  expectedTotal?: number;
+}
+
+/**
+ * An order placed on the website. Prices, shipping and stock come from the
+ * ERP (never from the browser). The buyer is matched to an existing customer
+ * by phone (then email) or created; the order lands as a draft ("Nháp", channel
+ * Website) for staff to confirm, which reserves its stock meanwhile.
+ */
+export function placeWebOrder(data: ErpData, input: WebOrderInput): [ErpData, Order] {
+  const settings = storeSettings(data);
+  if (!settings.acceptOnlineOrders) throw new StoreError("closed");
+  const phone = normalizePhone(input.customer.phone);
+  const email = input.customer.email.trim().toLowerCase();
+  if (!input.customer.name.trim() || phone.length < 9 || !input.customer.address.trim() || input.lines.length === 0)
+    throw new StoreError("invalid");
+
+  const qtyBySlug = new Map<string, number>();
+  for (const l of input.lines) {
+    if (!Number.isInteger(l.qty) || l.qty < 1 || l.qty > 100) throw new StoreError("invalid");
+    qtyBySlug.set(l.slug, (qtyBySlug.get(l.slug) ?? 0) + l.qty);
+  }
+  const lines: OrderLine[] = [];
+  for (const [slug, qty] of qtyBySlug) {
+    const item = data.items.find((i) => i.productSlug === slug && i.kind === "finished");
+    if (!item || !item.active) throw new StoreError("unavailable", slug);
+    if (!settings.allowBackorder && availableQty(data, item.id) < qty) throw new StoreError("out_of_stock", slug);
+    lines.push({ itemId: item.id, qty, price: item.price });
+  }
+
+  // Match or create the buyer.
+  let next = data;
+  let customer = data.customers.find((c) => c.phone && normalizePhone(c.phone) === phone)
+    ?? (email ? data.customers.find((c) => c.email.trim().toLowerCase() === email) : undefined);
+  if (customer) {
+    const patch = {
+      ...customer,
+      phone: customer.phone || phone,
+      email: customer.email || email,
+      address: input.customer.address.trim() || customer.address,
+    };
+    next = upsertCustomer(next, patch, input.date)[0];
+    customer = patch;
+  } else {
+    const [n, c] = upsertCustomer(
+      next,
+      { name: input.customer.name.trim(), type: "retail", phone, email, address: input.customer.address.trim(), taxCode: "", note: "Khách đặt hàng qua website" },
+      input.date
+    );
+    next = n;
+    customer = c;
+  }
+
+  const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  if (input.expectedTotal !== undefined && input.expectedTotal !== subtotal + shippingFor(settings, subtotal))
+    throw new StoreError("price_changed");
+  const noteParts = [
+    "[Website]",
+    `Thanh toán: ${input.payment === "bank" ? "Chuyển khoản" : "COD (thu khi giao)"}`,
+    `Người nhận: ${input.customer.name.trim()} · ${phone}`,
+    `Giao tới: ${input.customer.address.trim()}`,
+  ];
+  if (input.note.trim()) noteParts.push(`Ghi chú của khách: ${input.note.trim()}`);
+  return createOrder(next, {
+    date: input.date,
+    customerId: customer.id,
+    channel: "website",
+    lines,
+    discount: 0,
+    shippingFee: shippingFor(settings, subtotal),
+    vatRate: 0, // website prices include VAT
+    status: "draft",
+    note: noteParts.join("\n"),
+  });
 }

@@ -58,9 +58,21 @@ Code lives in `lib/erp/*` (domain model, pure business operations in `ops.ts`, l
 
 On first open in browser-only mode the ERP loads about 6 months of fictional demo data; a fresh database starts empty (demo data can be loaded from *Cài đặt*).
 
-## Checkout integration seam
+## Website ↔ ERP (shop + checkout)
 
-There is no payment provider wired up yet (out of scope for this build). The integration point is `beginCheckout()` in `lib/cart-store.ts`, and the "Checkout" button in `components/cart/CartView.tsx` — swap that button's handler to call a real checkout provider (Stripe, VNPay, MoMo, ...) once one is chosen. Nothing else in the cart layer needs to change.
+With `DATABASE_URL` set, the storefront and the ERP share one source of truth:
+
+- **Products:** each finished item in the ERP can be linked to a storefront product (*Kho & sản xuất → sửa mặt hàng → Sản phẩm trên website*). The website shows the ERP's selling price. Unticking *Đang kinh doanh* hides the product from listings. When stock runs out the product shows as sold out, unless *Cài đặt → Cửa hàng online → Cho đặt cả khi hết hàng* is on. Images, copy and translations still live in `lib/products.ts` + `lib/i18n.ts`.
+- **Freshness:** storefront pages read the catalog through `unstable_cache` (tag `erp-catalog`, `lib/storefront/catalog.ts`), and every ERP change revalidates that tag. `/checkout` always reads the database directly, so buyers see exactly what they will pay.
+- **Checkout** (`/checkout`, `/vi/checkout`, `/zh/checkout`): the buyer enters name, phone, address and an optional email, then picks COD or bank transfer. `app/checkout-actions.ts` validates the input. `placeWebOrder` (`lib/erp/ops.ts`) then runs inside the ERP's locked transaction and re-prices everything from the ERP:
+  - It refuses the order if stock is short or the total the buyer saw has changed.
+  - It matches the buyer to an existing customer by phone (then email), or creates a new one.
+  - It creates a **draft** order on the *Website* channel, which reserves the stock until staff confirm it in the ERP.
+  - A notification email goes to *Cài đặt → Cửa hàng online → Email* (or the contact email) when `RESEND_API_KEY` is set.
+- **Settings:** shipping fee, free-shipping threshold, bank transfer details and the on/off switch for online orders are in *ERP → Cài đặt → Cửa hàng online*.
+- **Without `DATABASE_URL`:** the site falls back to the static prices in `lib/products.ts`, and the checkout button shows the "email us to order" notice.
+
+An online payment provider (VNPay, MoMo, Stripe…) would hook in after `placeOrder` creates the order.
 
 ## Placeholder assets
 

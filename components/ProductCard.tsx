@@ -11,12 +11,15 @@ export function ProductCard({
   locale,
   addToCartLabel,
   vatNote,
+  soldOutLabel,
 }: {
-  product: Product;
+  product: Product & { purchasable?: boolean };
   locale: Locale;
   addToCartLabel: string;
   vatNote: string;
+  soldOutLabel?: string;
 }) {
+  const purchasable = product.purchasable ?? true;
   return (
     <div className="flex flex-col overflow-hidden rounded-md bg-white shadow-md">
       <Link
@@ -47,7 +50,11 @@ export function ProductCard({
             <p className="text-body-lg font-medium text-ink-900">{formatVnd(product.priceVnd)}</p>
             <p className="text-body-sm text-ink-500">{vatNote}</p>
           </div>
-          <AddToCartButton slug={product.slug} compact label={addToCartLabel} />
+          {purchasable ? (
+            <AddToCartButton slug={product.slug} compact label={addToCartLabel} />
+          ) : (
+            <span className="rounded-pill bg-cream-200 px-3 py-1.5 text-body-sm font-medium text-ink-500">{soldOutLabel}</span>
+          )}
         </div>
       </div>
     </div>

@@ -1,0 +1,76 @@
+import "server-only";
+import { unstable_cache } from "next/cache";
+import { dbConfigured, readState } from "@/lib/erp/db";
+import { availableQty, storeSettings } from "@/lib/erp/ops";
+import type { ErpData } from "@/lib/erp/types";
+
+/** Cache tag for everything the website reads from the ERP. Revalidated after every ERP change. */
+export const CATALOG_TAG = "erp-catalog";
+
+export interface CatalogEntry {
+  price: number;
+  /** "Đang kinh doanh" in the ERP. Inactive products are hidden from listings. */
+  active: boolean;
+  /** Units that can still be ordered online (on hand minus unconfirmed orders). */
+  available: number;
+}
+
+/** What the website shows from the ERP — plain JSON so it can be passed to client components. */
+export interface StoreCatalog {
+  entries: Record<string, CatalogEntry>;
+  online: boolean;
+  allowBackorder: boolean;
+  shippingFee: number;
+  freeShippingFrom: number;
+  bankTransferInfo: string;
+}
+
+export function catalogFromData(data: ErpData): StoreCatalog {
+  const settings = storeSettings(data);
+  const entries: Record<string, CatalogEntry> = {};
+  for (const item of data.items) {
+    if (item.kind !== "finished" || !item.productSlug) continue;
+    entries[item.productSlug] = { price: item.price, active: item.active, available: availableQty(data, item.id) };
+  }
+  return {
+    entries,
+    online: settings.acceptOnlineOrders,
+    allowBackorder: settings.allowBackorder,
+    shippingFee: settings.shippingFee,
+    freeShippingFrom: settings.freeShippingFrom,
+    bankTransferInfo: settings.bankTransferInfo,
+  };
+}
+
+const cachedCatalog = unstable_cache(
+  async () => catalogFromData((await readState()).data),
+  ["erp-store-catalog-v1"],
+  { tags: [CATALOG_TAG], revalidate: 300 }
+);
+
+/**
+ * The live catalog from the shared ERP database, or null when the website
+ * runs without one (no DATABASE_URL, or the database is unreachable): the
+ * storefront then falls back to the static catalog in lib/products.ts and
+ * online checkout is disabled.
+ */
+export async function getStoreCatalog(): Promise<StoreCatalog | null> {
+  if (!dbConfigured()) return null;
+  try {
+    return await cachedCatalog();
+  } catch (e) {
+    console.error("[storefront] could not read the ERP catalog", e);
+    return null;
+  }
+}
+
+/** Uncached read for checkout, where the buyer must see exactly what they will be charged. */
+export async function getFreshStoreCatalog(): Promise<StoreCatalog | null> {
+  if (!dbConfigured()) return null;
+  try {
+    return catalogFromData((await readState()).data);
+  } catch (e) {
+    console.error("[storefront] could not read the ERP catalog", e);
+    return null;
+  }
+}

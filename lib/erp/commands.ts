@@ -18,6 +18,7 @@ import {
   receivePurchase,
   setOrderStatus,
   updateOrder,
+  placeWebOrder,
   upsertCashAccount,
   upsertCustomer,
   upsertItem,
@@ -25,6 +26,7 @@ import {
   ErpError,
   type OrderInput,
   type VoucherInput,
+  type WebOrderInput,
 } from "./ops";
 import { blankData, seedData } from "./seed";
 import { ORDER_STATUS } from "./labels";
@@ -37,6 +39,7 @@ import type {
   Item,
   OrderStatus,
   PurchaseLine,
+  StoreSettings,
   Supplier,
 } from "./types";
 
@@ -49,6 +52,8 @@ export type Command =
   | { type: "upsertItem"; item: Item }
   | { type: "upsertCashAccount"; account: CashAccount }
   | { type: "updateCompany"; company: CompanyInfo }
+  | { type: "updateStoreSettings"; store: StoreSettings }
+  | { type: "placeWebOrder"; input: WebOrderInput }
   | { type: "createOrder"; input: OrderInput; payAccountId?: string }
   | { type: "updateOrder"; id: string; patch: Partial<OrderInput> }
   | { type: "setOrderStatus"; id: string; status: OrderStatus }
@@ -64,8 +69,9 @@ export type Command =
   | { type: "reset"; kind: "demo" | "blank"; today: ISODate }
   | { type: "import"; data: ErpData };
 
+/** Commands staff may send from the ERP. (placeWebOrder only comes from the website checkout.) */
 export const COMMAND_TYPES = new Set<Command["type"]>([
-  "upsertCustomer", "upsertSupplier", "upsertItem", "upsertCashAccount", "updateCompany",
+  "upsertCustomer", "upsertSupplier", "upsertItem", "upsertCashAccount", "updateCompany", "updateStoreSettings",
   "createOrder", "updateOrder", "setOrderStatus", "deleteOrder",
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createAdjustment",
@@ -108,6 +114,13 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
       return { data: upsertCashAccount(data, cmd.account), summary: `Lưu tài khoản tiền ${cmd.account.name}` };
     case "updateCompany":
       return { data: { ...data, company: cmd.company }, summary: "Cập nhật thông tin doanh nghiệp" };
+    case "updateStoreSettings":
+      return { data: { ...data, store: cmd.store }, summary: "Cập nhật cài đặt cửa hàng online" };
+    case "placeWebOrder": {
+      const [next, order] = placeWebOrder(data, cmd.input);
+      const name = next.customers.find((c) => c.id === order.customerId)?.name ?? "";
+      return { data: next, createdId: order.id, summary: `Đơn website ${order.code} · ${name}` };
+    }
     case "createOrder": {
       const [next, order] = createOrder(data, cmd.input);
       let out = next;
