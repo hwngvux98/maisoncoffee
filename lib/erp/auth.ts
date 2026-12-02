@@ -40,3 +40,10 @@ export async function isValidSession(cookieValue: string | undefined): Promise<b
   if (!pw || !cookieValue) return false;
   return safeEqual(cookieValue, await sessionToken(pw));
 }
+
+/** Display name the user typed at login, used to attribute changes in the activity log. */
+export const USER_COOKIE = "maison_erp_user";
+
+export function cleanUserName(raw: string): string {
+  return raw.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 60);
+}

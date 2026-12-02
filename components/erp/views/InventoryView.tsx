@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { Download, Factory, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import { createAdjustment, createProduction, uid, upsertItem } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { uid } from "@/lib/erp/ops";
+import { useData } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
 import { MOVE_KINDS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
@@ -11,7 +11,7 @@ import { downloadCsv } from "@/lib/erp/csv";
 import type { BomLine, Item, ItemKind, StockMoveKind } from "@/lib/erp/types";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
-  inputClass, report, td, tdR, th, thR, useLimit,
+  act, inputClass, td, tdR, th, thR, useLimit,
 } from "../ui";
 
 type Tab = "stock" | "production" | "moves" | "adjust";
@@ -318,8 +318,8 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
   const bom = form.bom ?? [];
   const setBom = (b: BomLine[]) => set("bom", b);
   const estCost = bom.reduce((s, b) => s + b.qty * (data.items.find((i) => i.id === b.itemId)?.avgCost ?? 0), 0);
-  const save = () => {
-    if (report(runOp((d) => upsertItem(d, { ...form, bom: form.kind === "finished" ? bom : undefined })), "Đã lưu mặt hàng.")) onClose();
+  const save = async () => {
+    if (await act({ type: "upsertItem", item: { ...form, bom: form.kind === "finished" ? bom : undefined } }, "Đã lưu mặt hàng.")) onClose();
   };
   return (
     <Modal
@@ -393,8 +393,8 @@ function ProductionModal({ open, onClose }: { open: boolean; onClose: () => void
     return { m, need: b.qty * q, have: stock.get(m.id) ?? 0 };
   });
   const cost = needs.reduce((s, n) => s + n.need * n.m.avgCost, 0);
-  const save = () => {
-    if (report(runOp((d) => createProduction(d, { date, outputItemId: itemId, qty: q, note })), `Đã nhập kho ${qty(q)} ${item?.unit} ${item?.name}.`)) onClose();
+  const save = async () => {
+    if (await act({ type: "createProduction", input: { date, outputItemId: itemId, qty: q, note } }, `Đã nhập kho ${qty(q)} ${item?.unit} ${item?.name}.`)) onClose();
   };
   return (
     <Modal
@@ -444,8 +444,8 @@ function AdjustModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   const book = stock.get(itemId) ?? 0;
   const diff = Math.round((counted - book) * 1000) / 1000;
   const item = data.items.find((i) => i.id === itemId);
-  const save = () => {
-    if (report(runOp((d) => createAdjustment(d, { date, itemId, qty: diff, reason })), "Đã điều chỉnh tồn kho.")) onClose();
+  const save = async () => {
+    if (await act({ type: "createAdjustment", input: { date, itemId, qty: diff, reason } }, "Đã điều chỉnh tồn kho.")) onClose();
   };
   return (
     <Modal

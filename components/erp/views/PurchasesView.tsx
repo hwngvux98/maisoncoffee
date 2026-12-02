@@ -2,8 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { cancelPurchase, createPurchase, receivePurchase } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { useData } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
 import { PURCHASE_STATUS } from "@/lib/erp/labels";
 import { purchaseRows, type PurchaseRow } from "@/lib/erp/selectors";
@@ -11,7 +10,7 @@ import type { PurchaseLine, PurchaseStatus, Supplier } from "@/lib/erp/types";
 import { SettleModal, SupplierModal } from "../forms";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
-  inputClass, report, td, tdR, th, thR, useLimit,
+  act, inputClass, td, tdR, th, thR, useLimit,
 } from "../ui";
 
 type Tab = "purchases" | "suppliers";
@@ -99,7 +98,7 @@ export function PurchasesView() {
                       <td className={`${td} whitespace-nowrap text-right`}>
                         <div className="flex justify-end gap-1">
                           {r.purchase.status === "ordered" && (
-                            <Button size="sm" onClick={() => report(runOp((d) => receivePurchase(d, r.purchase.id, todayISO())), `Đã nhập kho ${r.purchase.code}.`)}>Nhập kho</Button>
+                            <Button size="sm" onClick={() => act({ type: "receivePurchase", id: r.purchase.id, date: todayISO() }, `Đã nhập kho ${r.purchase.code}.`)}>Nhập kho</Button>
                           )}
                           {r.purchase.status !== "cancelled" && r.due > 0 && <Button size="sm" variant="primary" onClick={() => setPay(r)}>Thanh toán</Button>}
                         </div>
@@ -181,8 +180,8 @@ function PurchaseDetail({ row, onClose }: { row: PurchaseRow; onClose: () => voi
         p.status === "ordered" ? (
           <Button
             variant="danger"
-            onClick={() => {
-              if (confirm("Hủy phiếu mua này?") && report(runOp((d) => cancelPurchase(d, p.id)), "Đã hủy phiếu.")) onClose();
+            onClick={async () => {
+              if (confirm("Hủy phiếu mua này?") && (await act({ type: "cancelPurchase", id: p.id }, "Đã hủy phiếu."))) onClose();
             }}
           >
             <Trash2 size={16} /> Hủy phiếu
@@ -246,12 +245,12 @@ function PurchaseModal({ onClose }: { onClose: () => void }) {
   const total = lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
   const setLine = (i: number, p: Partial<PurchaseLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
 
-  const save = () => {
-    const err = runOp((d) => {
-      const [next, p] = createPurchase(d, { date, supplierId, lines, note });
-      return receiveNow ? receivePurchase(next, p.id, date) : next;
-    });
-    if (report(err, receiveNow ? "Đã tạo phiếu và nhập kho." : "Đã tạo phiếu đặt hàng.")) onClose();
+  const save = async () => {
+    const ok = await act(
+      { type: "createPurchase", input: { date, supplierId, lines, note }, receive: receiveNow },
+      receiveNow ? "Đã tạo phiếu và nhập kho." : "Đã tạo phiếu đặt hàng."
+    );
+    if (ok) onClose();
   };
 
   return (

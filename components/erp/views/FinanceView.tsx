@@ -3,8 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRightLeft, Download, Minus, Plus, Trash2 } from "lucide-react";
-import { createTransfer, createVoucher, deleteVoucher } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { useData } from "@/lib/erp/store";
 import { addMonths, dateVN, daysBetween, money, moneyShort, monthLabel, todayISO } from "@/lib/erp/format";
 import { CASH_KINDS, EXPENSE_LABELS, VOUCHER_CATEGORIES } from "@/lib/erp/labels";
 import { agingBucket, cashBalances, orderRows, purchaseRows, type AgingBucket, type OrderRow, type PurchaseRow } from "@/lib/erp/selectors";
@@ -13,7 +12,7 @@ import type { CustomerType, VoucherCategory } from "@/lib/erp/types";
 import { AccountSelect, SettleModal } from "../forms";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
-  inputClass, report, td, tdR, th, thR, useLimit,
+  act, inputClass, td, tdR, th, thR, useLimit,
 } from "../ui";
 
 type Tab = "cashbook" | "ar" | "ap" | "cashflow";
@@ -155,7 +154,7 @@ function CashBook() {
                       size="sm"
                       variant="ghost"
                       aria-label={`Xóa ${v.code}`}
-                      onClick={() => confirm(`Xóa phiếu ${v.code}${v.transferId ? " (và phiếu chuyển tiền đối ứng)" : ""}?`) && report(runOp((d) => deleteVoucher(d, v.id)), "Đã xóa phiếu.")}
+                      onClick={() => confirm(`Xóa phiếu ${v.code}${v.transferId ? " (và phiếu chuyển tiền đối ứng)" : ""}?`) && act({ type: "deleteVoucher", id: v.id }, "Đã xóa phiếu.")}
                     >
                       <Trash2 size={15} />
                     </Button>
@@ -334,9 +333,12 @@ function VoucherModal({ direction, onClose }: { direction: "in" | "out"; onClose
   const [party, setParty] = useState("");
   const [note, setNote] = useState("");
   const chosen = options[opt];
-  const save = () => {
-    const err = runOp((d) => createVoucher(d, { date, direction, accountId, amount, category: chosen.category, label: chosen.label, party, note })[0]);
-    if (report(err, direction === "in" ? "Đã lập phiếu thu." : "Đã lập phiếu chi.")) onClose();
+  const save = async () => {
+    const ok = await act(
+      { type: "createVoucher", input: { date, direction, accountId, amount, category: chosen.category, label: chosen.label, party, note } },
+      direction === "in" ? "Đã lập phiếu thu." : "Đã lập phiếu chi."
+    );
+    if (ok) onClose();
   };
   return (
     <Modal
@@ -375,8 +377,8 @@ function TransferModal({ onClose }: { onClose: () => void }) {
   const [amount, setAmount] = useState(0);
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState("");
-  const save = () => {
-    if (report(runOp((d) => createTransfer(d, { date, fromId, toId, amount, note })), "Đã chuyển tiền.")) onClose();
+  const save = async () => {
+    if (await act({ type: "createTransfer", input: { date, fromId, toId, amount, note } }, "Đã chuyển tiền.")) onClose();
   };
   return (
     <Modal open onClose={onClose} title="Chuyển tiền nội bộ" footer={<><Button onClick={onClose}>Hủy</Button><Button variant="primary" onClick={save}>Chuyển</Button></>}>

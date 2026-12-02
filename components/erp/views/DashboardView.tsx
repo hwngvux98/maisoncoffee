@@ -60,6 +60,24 @@ export function DashboardView() {
   return (
     <>
       <PageHeader title="Tổng quan" subtitle={`Hôm nay ${dateVN(today)} · số liệu tháng ${Number(today.slice(5, 7))}/${today.slice(0, 4)}`} />
+      {data.orders.length === 0 && (
+        <Card className="mb-4 border-gold-500/50">
+          <div className="space-y-2 p-4 text-sm">
+            <p className="font-semibold text-ink-900">Chưa có dữ liệu giao dịch — bắt đầu thế nào?</p>
+            <ol className="list-decimal space-y-1 pl-5 text-ink-700">
+              <li>
+                Kiểm tra <Link className="text-green-700 underline" href="/admin/settings">tài khoản tiền & số dư đầu kỳ</Link>, danh mục{" "}
+                <Link className="text-green-700 underline" href="/admin/inventory">mặt hàng, giá bán, định mức</Link>.
+              </li>
+              <li>Nhập tồn kho đầu kỳ bằng “Kiểm kê / điều chỉnh” hoặc phiếu mua hàng.</li>
+              <li>Thêm khách hàng, nhà cung cấp rồi bắt đầu tạo đơn.</li>
+            </ol>
+            <p className="text-ink-500">
+              Đã dùng bản cũ trên trình duyệt hoặc có file sao lưu? Vào <Link className="text-green-700 underline" href="/admin/settings">Cài đặt</Link> để đưa dữ liệu lên. Muốn xem thử? Nạp dữ liệu mẫu ở Cài đặt.
+            </p>
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <Stat

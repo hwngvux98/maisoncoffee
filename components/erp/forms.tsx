@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { createVoucher, upsertCustomer, upsertSupplier } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { useData, useErp } from "@/lib/erp/store";
 import { CASH_KINDS, CUSTOMER_TYPES } from "@/lib/erp/labels";
 import { money, todayISO } from "@/lib/erp/format";
 import { cashBalances } from "@/lib/erp/selectors";
 import type { Customer, CustomerType, Supplier } from "@/lib/erp/types";
-import { Button, Field, Modal, NumberInput, inputClass, report } from "./ui";
+import { Button, Field, Modal, NumberInput, act, inputClass } from "./ui";
 
 /* ------------------------------------------------------------ Customer */
 
@@ -32,15 +31,11 @@ export function CustomerModal({
   }
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const save = () => {
-    let saved: Customer | undefined;
-    const err = runOp((d) => {
-      const [next, c] = upsertCustomer(d, form, todayISO());
-      saved = c;
-      return next;
-    });
-    if (report(err, customer ? "Đã cập nhật khách hàng." : "Đã thêm khách hàng.") && saved) {
-      onSaved?.(saved);
+  const save = async () => {
+    const r = await act({ type: "upsertCustomer", input: form, today: todayISO() }, customer ? "Đã cập nhật khách hàng." : "Đã thêm khách hàng.");
+    const saved = r?.createdId ? useErp.getState().data?.customers.find((c) => c.id === r.createdId) : undefined;
+    if (r) {
+      if (saved) onSaved?.(saved);
       if (!customer) setForm(emptyCustomer);
       onClose();
     }
@@ -103,9 +98,8 @@ export function SupplierModal({ open, onClose, supplier }: { open: boolean; onCl
     setForm(supplier ?? emptySupplier);
   }
   const set = <K extends keyof typeof form>(k: K, v: string) => setForm((f) => ({ ...f, [k]: v }));
-  const save = () => {
-    const err = runOp((d) => upsertSupplier(d, form)[0]);
-    if (report(err, "Đã lưu nhà cung cấp.")) {
+  const save = async () => {
+    if (await act({ type: "upsertSupplier", input: form }, "Đã lưu nhà cung cấp.")) {
       if (!supplier) setForm(emptySupplier);
       onClose();
     }
@@ -188,10 +182,11 @@ export function SettleModal({
     setAmount(due);
   }
 
-  const save = () => {
-    const err = runOp(
-      (d) =>
-        createVoucher(d, {
+  const save = async () => {
+    const ok = await act(
+      {
+        type: "createVoucher",
+        input: {
           date,
           direction: kind === "order" ? "in" : "out",
           accountId,
@@ -202,9 +197,11 @@ export function SettleModal({
           refId,
           party,
           note: note || refCode,
-        })[0]
+        },
+      },
+      kind === "order" ? "Đã lập phiếu thu." : "Đã lập phiếu chi."
     );
-    if (report(err, kind === "order" ? "Đã lập phiếu thu." : "Đã lập phiếu chi.")) onClose();
+    if (ok) onClose();
   };
 
   return (

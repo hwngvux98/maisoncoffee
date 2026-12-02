@@ -4,6 +4,8 @@ import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode }
 import { X } from "lucide-react";
 import { create } from "zustand";
 import type { Tone } from "@/lib/erp/labels";
+import type { Command } from "@/lib/erp/commands";
+import { exec } from "@/lib/erp/store";
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -31,7 +33,7 @@ export function Button({
       type="button"
       {...props}
       className={cx(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         size === "sm" ? "h-8 px-2.5 text-[13px]" : "h-10 px-4 text-sm",
         variants[variant],
         className
@@ -295,14 +297,18 @@ export function toastError(text: string) {
   useToast.getState().push(text, "err");
 }
 
-/** Show the result of runOp(): error toast or success toast. Returns true on success. */
-export function report(err: string | null, success: string): boolean {
-  if (err) {
-    toastError(err);
-    return false;
+/**
+ * Run a command and toast the outcome. Resolves to the result on success,
+ * or null on failure (the error has already been shown).
+ */
+export async function act(cmd: Command, success: string): Promise<{ createdId?: string } | null> {
+  const r = await exec(cmd);
+  if (!r.ok) {
+    toastError(r.error);
+    return null;
   }
   toast(success);
-  return true;
+  return r;
 }
 
 export function Toaster() {

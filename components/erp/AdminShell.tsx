@@ -6,6 +6,9 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  Cloud,
+  HardDrive,
+  RefreshCw,
   ExternalLink,
   LayoutDashboard,
   LogOut,
@@ -18,7 +21,7 @@ import {
   Warehouse,
   X,
 } from "lucide-react";
-import { useErp } from "@/lib/erp/store";
+import { initErp, syncErp, useErp, type ErpMode } from "@/lib/erp/store";
 import { logout } from "@/app/admin/actions";
 import { Toaster, cx } from "./ui";
 
@@ -33,22 +36,30 @@ const NAV = [
   { href: "/admin/settings", label: "Cài đặt", icon: Settings },
 ];
 
-export function AdminShell({ children }: { children: ReactNode }) {
+const POLL_MS = 15_000;
+
+export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpMode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const hydrated = useErp((s) => s.hydrated);
   const hasData = useErp((s) => s.data !== null);
 
+  const loadError = useErp((s) => s.loadError);
+
   useEffect(() => {
-    const done = () => {
-      const s = useErp.getState();
-      if (!s.data) s.loadDemo();
-      s.setHydrated();
+    void initErp(mode);
+    if (mode !== "remote") return;
+    // Pick up other users' changes: poll while visible, and on focus.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void syncErp();
+    }, POLL_MS);
+    const onFocus = () => void syncErp();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
-    const result = useErp.persist.rehydrate();
-    if (result instanceof Promise) result.then(done);
-    else done();
-  }, []);
+  }, [mode]);
 
   const [lastPath, setLastPath] = useState(pathname);
   if (pathname !== lastPath) {
@@ -74,6 +85,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </Link>
       ))}
       <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">
+        <SyncStatus />
         <Link href="/" target="_blank" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-cream-100/70 hover:bg-white/10 hover:text-cream-050">
           <ExternalLink size={18} strokeWidth={1.8} />
           Xem website
@@ -132,9 +144,39 @@ export function AdminShell({ children }: { children: ReactNode }) {
       )}
 
       <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
-        {hydrated && hasData ? children : <div className="py-24 text-center text-sm text-ink-500">Đang tải dữ liệu…</div>}
+        {hydrated && hasData ? (
+          children
+        ) : loadError ? (
+          <div className="mx-auto max-w-md py-24 text-center text-sm">
+            <p className="mb-3 text-flag-red">{loadError}</p>
+            <div className="flex justify-center gap-2">
+              <button type="button" onClick={() => void initErp(mode)} className="rounded-lg border border-line-strong bg-white px-4 py-2 font-medium">Thử lại</button>
+              <Link href="/admin/login" className="rounded-lg bg-green-700 px-4 py-2 font-medium text-cream-050">Đăng nhập lại</Link>
+            </div>
+          </div>
+        ) : (
+          <div className="py-24 text-center text-sm text-ink-500">Đang tải dữ liệu…</div>
+        )}
       </main>
       <Toaster />
     </div>
+  );
+}
+
+function SyncStatus() {
+  const mode = useErp((s) => s.mode);
+  const saving = useErp((s) => s.saving);
+  if (mode === "local") {
+    return (
+      <Link href="/admin/settings" className="mb-2 flex items-center gap-2 rounded-lg bg-gold-500/15 px-3 py-2 text-xs text-gold-300 hover:bg-gold-500/25">
+        <HardDrive size={15} /> Chỉ lưu trên trình duyệt này
+      </Link>
+    );
+  }
+  return (
+    <p className="mb-2 flex items-center gap-2 px-3 py-1 text-xs text-cream-100/70" aria-live="polite">
+      {saving ? <RefreshCw size={15} className="animate-spin" /> : <Cloud size={15} />}
+      {saving ? "Đang lưu…" : "Dữ liệu dùng chung · đã đồng bộ"}
+    </p>
   );
 }

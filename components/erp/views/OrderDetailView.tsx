@@ -4,13 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
-import { deleteOrder, deleteVoucher, isPosted, orderPaid, orderTotals, setOrderStatus } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { isPosted, orderPaid, orderTotals } from "@/lib/erp/ops";
+import { useData } from "@/lib/erp/store";
 import { dateVN, money, qty } from "@/lib/erp/format";
 import { CHANNELS, CUSTOMER_TYPES, ORDER_STATUS } from "@/lib/erp/labels";
 import type { OrderStatus } from "@/lib/erp/types";
 import { SettleModal } from "../forms";
-import { Badge, Button, Card, Empty, PageHeader, TableWrap, report, td, tdR, th, thR } from "../ui";
+import { Badge, Button, Card, Empty, PageHeader, TableWrap, act, td, tdR, th, thR } from "../ui";
 import { OrderFormView } from "./OrderFormView";
 
 export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
@@ -32,7 +32,7 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
 
   const change = (status: OrderStatus, msg: string) => {
     if (status === "cancelled" && !confirm(`Hủy đơn ${order.code}? Hàng sẽ được hoàn lại kho.`)) return;
-    report(runOp((d) => setOrderStatus(d, order.id, status)), msg);
+    void act({ type: "setOrderStatus", id: order.id, status }, msg);
   };
 
   return (
@@ -55,9 +55,9 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
               <>
                 <Button
                   variant="danger"
-                  onClick={() => {
+                  onClick={async () => {
                     if (!confirm("Xóa đơn nháp này?")) return;
-                    if (report(runOp((d) => deleteOrder(d, order.id)), "Đã xóa đơn nháp.")) router.push("/admin/orders");
+                    if (await act({ type: "deleteOrder", id: order.id }, "Đã xóa đơn nháp.")) router.push("/admin/orders");
                   }}
                 >
                   <Trash2 size={16} /> Xóa
@@ -151,7 +151,7 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
                           size="sm"
                           variant="ghost"
                           aria-label={`Xóa phiếu ${v.code}`}
-                          onClick={() => confirm(`Xóa phiếu thu ${v.code}?`) && report(runOp((d) => deleteVoucher(d, v.id)), "Đã xóa phiếu thu.")}
+                          onClick={() => confirm(`Xóa phiếu thu ${v.code}?`) && act({ type: "deleteVoucher", id: v.id }, "Đã xóa phiếu thu.")}
                         >
                           <Trash2 size={15} />
                         </Button>

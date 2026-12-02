@@ -18,6 +18,7 @@ Copy `.env.example` to `.env.local` and fill in:
 | Variable | Required for | Notes |
 | --- | --- | --- |
 | `RESEND_API_KEY` | `/api/wholesale` route | Sends the wholesale sample-kit request email via [Resend](https://resend.com). Without it the form returns a real error state (the failure path is intentional, not a bug). |
+| `DATABASE_URL` | `/admin` ERP (shared data) | PostgreSQL connection string. Set it to share one dataset across all staff/devices; tables are created on first use. Unset = browser-only storage. |
 | `ADMIN_PASSWORD` | `/admin` ERP | Shared password for the internal ERP. Required in production; dev falls back to `maison-admin`. Changing it signs everyone out. |
 | `NEXT_PUBLIC_SITE_URL` | SEO metadata, sitemap, JSON-LD | Falls back to `https://maisoncoffeevn.com`, the production domain. |
 
@@ -47,7 +48,15 @@ An internal operations system (Vietnamese UI) for running the business, behind a
 
 Code lives in `lib/erp/*` (domain model, pure business operations in `ops.ts`, ledger in `ledger.ts`, demo seed in `seed.ts`) and `components/erp/*` (UI).
 
-**Storage — read before going live:** data is currently stored in the browser's `localStorage` (Zustand persist), so every device has its own copy and clearing browser data deletes it. Use *Cài đặt → Tải file sao lưu* regularly. To share data between staff and devices, put a server database behind the `useErp` store (`lib/erp/store.ts`). Every mutation already goes through the pure functions in `lib/erp/ops.ts`, so they can move to Server Actions unchanged. On first open the ERP loads about 6 months of fictional demo data; use *Bắt đầu với dữ liệu trống* to start with real data.
+### Storage
+
+- **Shared mode (`DATABASE_URL` set, recommended):** all data lives in PostgreSQL (`lib/erp/db.ts`). The dataset is a single versioned JSONB document; every change is a typed command (`lib/erp/commands.ts`) sent to a Server Action (`app/admin/erp-actions.ts`), which locks the row, applies the command to the *latest* data using the same rules as the UI (`lib/erp/ops.ts`), and saves it in one transaction. Concurrent users can't overwrite each other, and checks such as stock levels always run against current data. Other users' changes reach each browser within ~15 s (and on window focus).
+  - `erp_log` records who did what. The name is the one typed at login, since everyone shares one password.
+  - `erp_snapshot` keeps the previous dataset before every reset/restore (last 50), restorable from *Cài đặt*.
+  - Setup on Vercel: add a Postgres database (e.g. Neon from the Vercel Marketplace), make sure `DATABASE_URL` is available to the project, and redeploy. Tables are created automatically on first request. Then open *Cài đặt*: if a browser still holds data from browser-only mode, an **Đưa lên database** button moves it up. Alternatively restore a `.json` backup.
+- **Browser-only mode (no `DATABASE_URL`):** data lives in that browser's `localStorage`. Each device has its own copy and clearing browser data deletes it. This mode is for local development and demos.
+
+On first open in browser-only mode the ERP loads about 6 months of fictional demo data; a fresh database starts empty (demo data can be loaded from *Cài đặt*).
 
 ## Checkout integration seam
 

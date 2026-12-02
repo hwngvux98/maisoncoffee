@@ -1,0 +1,169 @@
+/**
+ * Serializable commands: the only way data changes. The same `applyCommand`
+ * runs in the browser (local mode) and on the server inside a database
+ * transaction (shared mode), so business rules live in exactly one place
+ * (ops.ts) whichever storage is used.
+ */
+import {
+  cancelPurchase,
+  createAdjustment,
+  createOrder,
+  createProduction,
+  createPurchase,
+  createTransfer,
+  createVoucher,
+  deleteOrder,
+  deleteVoucher,
+  orderTotals,
+  receivePurchase,
+  setOrderStatus,
+  updateOrder,
+  upsertCashAccount,
+  upsertCustomer,
+  upsertItem,
+  upsertSupplier,
+  ErpError,
+  type OrderInput,
+  type VoucherInput,
+} from "./ops";
+import { blankData, seedData } from "./seed";
+import { ORDER_STATUS } from "./labels";
+import type {
+  CashAccount,
+  CompanyInfo,
+  Customer,
+  ErpData,
+  ISODate,
+  Item,
+  OrderStatus,
+  PurchaseLine,
+  Supplier,
+} from "./types";
+
+type CustomerInput = Omit<Customer, "code" | "id" | "createdAt"> & Partial<Pick<Customer, "id" | "code" | "createdAt">>;
+type SupplierInput = Omit<Supplier, "code" | "id"> & Partial<Pick<Supplier, "id" | "code">>;
+
+export type Command =
+  | { type: "upsertCustomer"; input: CustomerInput; today: ISODate }
+  | { type: "upsertSupplier"; input: SupplierInput }
+  | { type: "upsertItem"; item: Item }
+  | { type: "upsertCashAccount"; account: CashAccount }
+  | { type: "updateCompany"; company: CompanyInfo }
+  | { type: "createOrder"; input: OrderInput; payAccountId?: string }
+  | { type: "updateOrder"; id: string; patch: Partial<OrderInput> }
+  | { type: "setOrderStatus"; id: string; status: OrderStatus }
+  | { type: "deleteOrder"; id: string }
+  | { type: "createPurchase"; input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }; receive: boolean }
+  | { type: "receivePurchase"; id: string; date: ISODate }
+  | { type: "cancelPurchase"; id: string }
+  | { type: "createProduction"; input: { date: ISODate; outputItemId: string; qty: number; note: string } }
+  | { type: "createAdjustment"; input: { date: ISODate; itemId: string; qty: number; reason: string } }
+  | { type: "createVoucher"; input: VoucherInput }
+  | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
+  | { type: "deleteVoucher"; id: string }
+  | { type: "reset"; kind: "demo" | "blank"; today: ISODate }
+  | { type: "import"; data: ErpData };
+
+export const COMMAND_TYPES = new Set<Command["type"]>([
+  "upsertCustomer", "upsertSupplier", "upsertItem", "upsertCashAccount", "updateCompany",
+  "createOrder", "updateOrder", "setOrderStatus", "deleteOrder",
+  "createPurchase", "receivePurchase", "cancelPurchase",
+  "createProduction", "createAdjustment",
+  "createVoucher", "createTransfer", "deleteVoucher",
+  "reset", "import",
+]);
+
+/** Commands that replace the whole dataset (snapshot before applying). */
+export const DESTRUCTIVE: Command["type"][] = ["reset", "import"];
+
+export interface CommandResult {
+  data: ErpData;
+  /** Id of the record the command created, when there is one. */
+  createdId?: string;
+  /** One-line Vietnamese description for the activity log. */
+  summary: string;
+}
+
+export function validateImport(data: unknown): ErpData {
+  const d = data as ErpData;
+  if (!d || d.version !== 1 || !Array.isArray(d.orders) || !Array.isArray(d.items) || !Array.isArray(d.vouchers) || !Array.isArray(d.stockMoves))
+    throw new ErpError("File sao lưu không hợp lệ.");
+  return d;
+}
+
+export function applyCommand(data: ErpData, cmd: Command): CommandResult {
+  const code = (list: { id: string; code: string }[], id: string) => list.find((x) => x.id === id)?.code ?? id;
+  switch (cmd.type) {
+    case "upsertCustomer": {
+      const [next, c] = upsertCustomer(data, cmd.input, cmd.today);
+      return { data: next, createdId: c.id, summary: `${cmd.input.id ? "Sửa" : "Thêm"} khách hàng ${c.code} · ${c.name}` };
+    }
+    case "upsertSupplier": {
+      const [next, s] = upsertSupplier(data, cmd.input);
+      return { data: next, createdId: s.id, summary: `${cmd.input.id ? "Sửa" : "Thêm"} nhà cung cấp ${s.code} · ${s.name}` };
+    }
+    case "upsertItem":
+      return { data: upsertItem(data, cmd.item), createdId: cmd.item.id, summary: `Lưu mặt hàng ${cmd.item.sku} · ${cmd.item.name}` };
+    case "upsertCashAccount":
+      return { data: upsertCashAccount(data, cmd.account), summary: `Lưu tài khoản tiền ${cmd.account.name}` };
+    case "updateCompany":
+      return { data: { ...data, company: cmd.company }, summary: "Cập nhật thông tin doanh nghiệp" };
+    case "createOrder": {
+      const [next, order] = createOrder(data, cmd.input);
+      let out = next;
+      if (cmd.payAccountId) {
+        out = createVoucher(next, {
+          date: order.date, direction: "in", accountId: cmd.payAccountId, amount: orderTotals(order).total,
+          category: "sale_receipt", label: "Thu tiền bán hàng", refType: "order", refId: order.id,
+          party: data.customers.find((c) => c.id === order.customerId)?.name ?? "", note: order.code,
+        })[0];
+      }
+      return { data: out, createdId: order.id, summary: `Tạo đơn ${order.code}${cmd.payAccountId ? " (đã thu tiền)" : ""}` };
+    }
+    case "updateOrder":
+      return { data: updateOrder(data, cmd.id, cmd.patch), createdId: cmd.id, summary: `Sửa đơn ${code(data.orders, cmd.id)}` };
+    case "setOrderStatus":
+      return { data: setOrderStatus(data, cmd.id, cmd.status), summary: `Đơn ${code(data.orders, cmd.id)} → ${ORDER_STATUS[cmd.status]?.label ?? cmd.status}` };
+    case "deleteOrder":
+      return { data: deleteOrder(data, cmd.id), summary: `Xóa đơn nháp ${code(data.orders, cmd.id)}` };
+    case "createPurchase": {
+      const [next, p] = createPurchase(data, cmd.input);
+      return {
+        data: cmd.receive ? receivePurchase(next, p.id, cmd.input.date) : next,
+        createdId: p.id,
+        summary: `Tạo phiếu mua ${p.code}${cmd.receive ? " và nhập kho" : ""}`,
+      };
+    }
+    case "receivePurchase":
+      return { data: receivePurchase(data, cmd.id, cmd.date), summary: `Nhập kho phiếu ${code(data.purchases, cmd.id)}` };
+    case "cancelPurchase":
+      return { data: cancelPurchase(data, cmd.id), summary: `Hủy phiếu mua ${code(data.purchases, cmd.id)}` };
+    case "createProduction": {
+      const next = createProduction(data, cmd.input);
+      const b = next.production[next.production.length - 1];
+      return { data: next, createdId: b.id, summary: `Lệnh sản xuất ${b.code}: ${cmd.input.qty} × ${data.items.find((i) => i.id === cmd.input.outputItemId)?.sku}` };
+    }
+    case "createAdjustment": {
+      const next = createAdjustment(data, cmd.input);
+      const a = next.adjustments[next.adjustments.length - 1];
+      return { data: next, createdId: a.id, summary: `Điều chỉnh kho ${a.code}: ${data.items.find((i) => i.id === a.itemId)?.sku} ${a.qty > 0 ? "+" : ""}${a.qty}` };
+    }
+    case "createVoucher": {
+      const [next, v] = createVoucher(data, cmd.input);
+      return { data: next, createdId: v.id, summary: `Lập phiếu ${v.code} · ${v.label} · ${v.amount.toLocaleString("vi-VN")}đ` };
+    }
+    case "createTransfer":
+      return { data: createTransfer(data, cmd.input), summary: `Chuyển tiền nội bộ ${cmd.input.amount.toLocaleString("vi-VN")}đ` };
+    case "deleteVoucher":
+      return { data: deleteVoucher(data, cmd.id), summary: `Xóa phiếu ${code(data.vouchers, cmd.id)}` };
+    case "reset":
+      return {
+        data: cmd.kind === "demo" ? seedData(cmd.today) : blankData(cmd.today),
+        summary: cmd.kind === "demo" ? "Nạp lại dữ liệu mẫu" : "Khởi tạo dữ liệu trống",
+      };
+    case "import":
+      return { data: validateImport(cmd.data), summary: "Khôi phục dữ liệu từ file sao lưu" };
+    default:
+      throw new ErpError("Thao tác không hợp lệ.");
+  }
+}

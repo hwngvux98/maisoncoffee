@@ -3,14 +3,14 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { createOrder, createVoucher, orderTotals, updateOrder } from "@/lib/erp/ops";
-import { runOp, useData } from "@/lib/erp/store";
+import { orderTotals } from "@/lib/erp/ops";
+import { useData } from "@/lib/erp/store";
 import { money, qty, todayISO } from "@/lib/erp/format";
 import { CHANNELS, CUSTOMER_TYPES } from "@/lib/erp/labels";
 import { stockMap } from "@/lib/erp/selectors";
 import type { Order, OrderLine, SalesChannel } from "@/lib/erp/types";
 import { AccountSelect, CustomerModal } from "../forms";
-import { Button, Card, Field, NumberInput, PageHeader, inputClass, report, toastError } from "../ui";
+import { Button, Card, Field, NumberInput, PageHeader, act, inputClass, toastError } from "../ui";
 
 export function OrderFormView({ order }: { order?: Order }) {
   const data = useData();
@@ -31,28 +31,19 @@ export function OrderFormView({ order }: { order?: Order }) {
   const [customerModal, setCustomerModal] = useState(false);
 
   const totals = orderTotals({ lines, discount, shippingFee, vatRate });
-  const customer = data.customers.find((c) => c.id === customerId);
 
   const setLine = (i: number, patch: Partial<OrderLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
-  const save = (confirm: boolean) => {
+  const save = async (confirm: boolean) => {
     if (!customerId) return toastError("Vui lòng chọn khách hàng.");
     const input = { date, customerId, channel, lines, discount, shippingFee, vatRate, note };
-    let id = order?.id;
-    const err = runOp((d) => {
-      if (order) return updateOrder(d, order.id, input);
-      const [next, created] = createOrder(d, { ...input, status: confirm ? "confirmed" : "draft" });
-      id = created.id;
-      if (confirm && payNow) {
-        return createVoucher(next, {
-          date, direction: "in", accountId, amount: orderTotals(created).total, category: "sale_receipt",
-          label: "Thu tiền bán hàng", refType: "order", refId: created.id, party: customer?.name ?? "", note: created.code,
-        })[0];
-      }
-      return next;
-    });
-    if (!report(err, order ? "Đã lưu đơn hàng." : confirm ? "Đã tạo & xác nhận đơn hàng." : "Đã lưu đơn nháp.")) return;
-    router.push(`/admin/orders/${id}`);
+    const r = order
+      ? await act({ type: "updateOrder", id: order.id, patch: input }, "Đã lưu đơn hàng.")
+      : await act(
+          { type: "createOrder", input: { ...input, status: confirm ? "confirmed" : "draft" }, payAccountId: confirm && payNow ? accountId : undefined },
+          confirm ? "Đã tạo & xác nhận đơn hàng." : "Đã lưu đơn nháp."
+        );
+    if (r?.createdId) router.push(`/admin/orders/${r.createdId}`);
   };
 
   return (

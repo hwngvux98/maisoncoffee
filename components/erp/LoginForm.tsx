@@ -1,12 +1,14 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Image from "next/image";
 import { login, type LoginState } from "@/app/admin/actions";
 import { inputClass } from "./ui";
 
 export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, { error: null });
+  // Controlled so React's post-action form reset doesn't wipe it after a wrong password.
+  const [name, setName] = useState("");
   return (
     <form action={action} className="w-full max-w-sm rounded-2xl border border-line bg-white p-7 shadow-sm">
       <div className="mb-6 flex items-center gap-3">
@@ -17,10 +19,14 @@ export function LoginForm({ next }: { next: string }) {
         </div>
       </div>
       <input type="hidden" name="next" value={next} />
+      <label htmlFor="name" className="mb-1 block text-[13px] font-medium text-ink-700">
+        Tên của bạn
+      </label>
+      <input id="name" name="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required autoFocus maxLength={60} placeholder="VD: Lan – kế toán" className={`${inputClass} mb-3`} />
       <label htmlFor="password" className="mb-1 block text-[13px] font-medium text-ink-700">
         Mật khẩu quản trị
       </label>
-      <input id="password" name="password" type="password" autoComplete="current-password" required autoFocus className={inputClass} />
+      <input id="password" name="password" type="password" autoComplete="current-password" required className={inputClass} />
       {state.error && (
         <p role="alert" className="mt-2 text-sm text-flag-red">
           {state.error}
