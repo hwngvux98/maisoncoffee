@@ -180,7 +180,7 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
               ) : (
                 "—"
               )}
-              {order.note && <p className="mt-3 rounded-lg bg-cream-050 p-2.5 text-ink-700">{order.note}</p>}
+              {order.note && <p className="mt-3 whitespace-pre-line rounded-lg bg-cream-050 p-2.5 text-ink-700">{order.note}</p>}
             </div>
           </Card>
           {isPosted(order.status) && (

@@ -7,18 +7,18 @@ import { BrewingAccordion } from "@/components/shop/BrewingAccordion";
 import { ProductDetailActions } from "@/components/shop/ProductDetailActions";
 import { ProductGallery } from "@/components/shop/ProductGallery";
 import { formatVnd } from "@/lib/format";
-import { getOtherProducts, type Product } from "@/lib/products";
+import { getStoreProducts, type StoreProduct } from "@/lib/storefront/products";
 import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
 
-export function ProductView({
+export async function ProductView({
   product,
   locale,
 }: {
-  product: Product;
+  product: StoreProduct;
   locale: Locale;
 }) {
   const dict = getDictionary(locale);
-  const crossSell = getOtherProducts(product.slug, 3);
+  const crossSell = (await getStoreProducts()).filter((p) => p.slug !== product.slug).slice(0, 3);
 
   const specRows: { label: string; value: string }[] = [
     { label: dict.product.farmLabel, value: product.spec.farm },
@@ -82,6 +82,8 @@ export function ProductView({
                   slug={product.slug}
                   quantityLabel={dict.product.quantityLabel}
                   addToCartLabel={dict.product.addToCart}
+                  purchasable={product.purchasable}
+                  soldOutLabel={dict.product.soldOut}
                 />
               </div>
 
@@ -132,6 +134,7 @@ export function ProductView({
                   locale={locale}
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
+                  soldOutLabel={dict.shop.soldOut}
                 />
               </Reveal>
             ))}

@@ -104,6 +104,7 @@ export interface Dictionary {
     subhead: string;
     addToCart: string;
     vatNote: string;
+    soldOut: string;
   };
   product: {
     addToCart: string;
@@ -118,6 +119,7 @@ export interface Dictionary {
     roastLabel: string;
     flavorLabel: string;
     vatNote: string;
+    soldOut: string;
     breadcrumbShop: string;
     prevImageLabel: string;
     nextImageLabel: string;
@@ -131,8 +133,44 @@ export interface Dictionary {
     checkout: string;
     checkoutNotice: string;
     remove: string;
+    soldOut: string;
     quantityLabel: string;
     continueShopping: string;
+  };
+  checkout: {
+    title: string;
+    contactTitle: string;
+    name: string;
+    phone: string;
+    email: string;
+    address: string;
+    note: string;
+    notePlaceholder: string;
+    paymentTitle: string;
+    cod: string;
+    codHint: string;
+    bank: string;
+    bankHint: string;
+    summaryTitle: string;
+    subtotal: string;
+    shipping: string;
+    shippingFree: string;
+    freeShippingFrom: string;
+    total: string;
+    placeOrder: string;
+    placing: string;
+    editCart: string;
+    successTitle: string;
+    successBody: string;
+    bankInstructions: string;
+    transferNote: string;
+    backToShop: string;
+    errorInvalid: string;
+    errorOutOfStock: string;
+    errorUnavailable: string;
+    errorClosed: string;
+    errorPriceChanged: string;
+    errorGeneric: string;
   };
   contactWidget: {
     toggleLabel: string;
@@ -293,6 +331,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Single-origin Sơn La coffee — whole bean for your own grind, or drip bags for wherever you are.",
       addToCart: "Add to cart",
       vatNote: "VAT included",
+      soldOut: "Sold out",
     },
     product: {
       addToCart: "Add to cart",
@@ -307,6 +346,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       roastLabel: "Roast",
       flavorLabel: "Flavor notes",
       vatNote: "VAT included",
+      soldOut: "Sold out",
       breadcrumbShop: "Shop",
       prevImageLabel: "Previous image",
       nextImageLabel: "Next image",
@@ -320,8 +360,44 @@ export const dictionaries: Record<Locale, Dictionary> = {
       checkout: "Checkout",
       checkoutNotice: `Online checkout is coming soon — email ${CONTACT_EMAIL} to place this order.`,
       remove: "Remove",
+      soldOut: "Not enough stock — reduce the quantity or remove it",
       quantityLabel: "Quantity",
       continueShopping: "Continue shopping",
+    },
+    checkout: {
+      title: "Checkout",
+      contactTitle: "Delivery details",
+      name: "Full name",
+      phone: "Phone number",
+      email: "Email (optional)",
+      address: "Delivery address",
+      note: "Note",
+      notePlaceholder: "Delivery time, grind size, gift message…",
+      paymentTitle: "Payment",
+      cod: "Cash on delivery (COD)",
+      codHint: "Pay the courier when your coffee arrives.",
+      bank: "Bank transfer",
+      bankHint: "We'll show our bank details after you place the order.",
+      summaryTitle: "Your order",
+      subtotal: "Subtotal",
+      shipping: "Shipping",
+      shippingFree: "Free",
+      freeShippingFrom: "Free shipping on orders from {amount}",
+      total: "Total",
+      placeOrder: "Place order",
+      placing: "Placing your order…",
+      editCart: "Edit cart",
+      successTitle: "Thank you — your order is in",
+      successBody: "Order {code} has been received. We'll call {phone} to confirm before shipping.",
+      bankInstructions: "Please transfer {total} to:",
+      transferNote: "Transfer note: {code}",
+      backToShop: "Back to the shop",
+      errorInvalid: "Please check your name, phone number and address.",
+      errorOutOfStock: "{product} doesn't have enough stock for that quantity. Please adjust your cart.",
+      errorUnavailable: "{product} is no longer available. Please remove it from your cart.",
+      errorPriceChanged: "Prices or shipping changed while you were checking out. Please review the updated total and place your order again.",
+      errorClosed: `Online ordering is paused right now — email ${CONTACT_EMAIL} and we'll take your order.`,
+      errorGeneric: `Something went wrong and your order was not placed. Please try again or email ${CONTACT_EMAIL}.`,
     },
     contactWidget: {
       toggleLabel: "Chat with us",
@@ -501,6 +577,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         "Cà phê đơn vùng Sơn La — nguyên hạt để tự xay, hoặc túi lọc drip cho mọi lúc mọi nơi.",
       addToCart: "Thêm vào giỏ",
       vatNote: "Đã bao gồm VAT",
+      soldOut: "Tạm hết hàng",
     },
     product: {
       addToCart: "Thêm vào giỏ",
@@ -515,6 +592,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       roastLabel: "Mức rang",
       flavorLabel: "Hương vị",
       vatNote: "Đã bao gồm VAT",
+      soldOut: "Tạm hết hàng",
       breadcrumbShop: "Cửa hàng",
       prevImageLabel: "Ảnh trước",
       nextImageLabel: "Ảnh tiếp theo",
@@ -528,8 +606,44 @@ export const dictionaries: Record<Locale, Dictionary> = {
       checkout: "Thanh toán",
       checkoutNotice: `Thanh toán trực tuyến sắp ra mắt — vui lòng email ${CONTACT_EMAIL} để đặt hàng.`,
       remove: "Xóa",
+      soldOut: "Không đủ hàng — vui lòng giảm số lượng hoặc xóa",
       quantityLabel: "Số lượng",
       continueShopping: "Tiếp tục mua sắm",
+    },
+    checkout: {
+      title: "Thanh toán",
+      contactTitle: "Thông tin giao hàng",
+      name: "Họ và tên",
+      phone: "Số điện thoại",
+      email: "Email (không bắt buộc)",
+      address: "Địa chỉ nhận hàng",
+      note: "Ghi chú",
+      notePlaceholder: "Thời gian nhận, độ xay, lời nhắn tặng quà…",
+      paymentTitle: "Thanh toán",
+      cod: "Thanh toán khi nhận hàng (COD)",
+      codHint: "Trả tiền cho bên giao hàng khi nhận cà phê.",
+      bank: "Chuyển khoản ngân hàng",
+      bankHint: "Thông tin tài khoản sẽ hiện sau khi bạn đặt hàng.",
+      summaryTitle: "Đơn hàng của bạn",
+      subtotal: "Tạm tính",
+      shipping: "Phí vận chuyển",
+      shippingFree: "Miễn phí",
+      freeShippingFrom: "Miễn phí vận chuyển cho đơn từ {amount}",
+      total: "Tổng cộng",
+      placeOrder: "Đặt hàng",
+      placing: "Đang đặt hàng…",
+      editCart: "Sửa giỏ hàng",
+      successTitle: "Cảm ơn bạn — đơn hàng đã được ghi nhận",
+      successBody: "Đơn {code} đã được tiếp nhận. Chúng tôi sẽ gọi {phone} để xác nhận trước khi giao.",
+      bankInstructions: "Vui lòng chuyển khoản {total} tới:",
+      transferNote: "Nội dung chuyển khoản: {code}",
+      backToShop: "Quay lại cửa hàng",
+      errorInvalid: "Vui lòng kiểm tra họ tên, số điện thoại và địa chỉ.",
+      errorOutOfStock: "{product} không còn đủ số lượng bạn chọn. Vui lòng điều chỉnh giỏ hàng.",
+      errorUnavailable: "{product} hiện không còn bán. Vui lòng xóa khỏi giỏ hàng.",
+      errorPriceChanged: "Giá hoặc phí vận chuyển vừa thay đổi. Vui lòng xem lại tổng tiền mới và đặt hàng lại.",
+      errorClosed: `Cửa hàng tạm ngừng nhận đơn online — vui lòng email ${CONTACT_EMAIL} để đặt hàng.`,
+      errorGeneric: `Có lỗi xảy ra, đơn hàng chưa được đặt. Vui lòng thử lại hoặc email ${CONTACT_EMAIL}.`,
     },
     contactWidget: {
       toggleLabel: "Nhắn tin cho chúng tôi",
@@ -702,6 +816,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       subhead: "越南山罗省单一产区咖啡——整豆自行研磨,或挂耳咖啡随时随地享用。",
       addToCart: "加入购物车",
       vatNote: "含增值税",
+      soldOut: "暂时售罄",
     },
     product: {
       addToCart: "加入购物车",
@@ -716,6 +831,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       roastLabel: "烘焙度",
       flavorLabel: "风味特征",
       vatNote: "含增值税",
+      soldOut: "暂时售罄",
       breadcrumbShop: "商店",
       prevImageLabel: "上一张图片",
       nextImageLabel: "下一张图片",
@@ -729,8 +845,44 @@ export const dictionaries: Record<Locale, Dictionary> = {
       checkout: "结算",
       checkoutNotice: `在线结算即将上线——请发邮件至 ${CONTACT_EMAIL} 下单。`,
       remove: "移除",
+      soldOut: "库存不足——请减少数量或移除",
       quantityLabel: "数量",
       continueShopping: "继续选购",
+    },
+    checkout: {
+      title: "结算",
+      contactTitle: "收货信息",
+      name: "姓名",
+      phone: "电话号码",
+      email: "邮箱（选填）",
+      address: "收货地址",
+      note: "备注",
+      notePlaceholder: "送货时间、研磨度、礼品留言…",
+      paymentTitle: "付款方式",
+      cod: "货到付款（COD）",
+      codHint: "咖啡送达时向快递员付款。",
+      bank: "银行转账",
+      bankHint: "下单后将显示我们的银行账户信息。",
+      summaryTitle: "您的订单",
+      subtotal: "小计",
+      shipping: "运费",
+      shippingFree: "免运费",
+      freeShippingFrom: "订单满 {amount} 免运费",
+      total: "合计",
+      placeOrder: "提交订单",
+      placing: "正在提交订单…",
+      editCart: "修改购物车",
+      successTitle: "谢谢——我们已收到您的订单",
+      successBody: "订单 {code} 已收到。发货前我们会致电 {phone} 确认。",
+      bankInstructions: "请将 {total} 转账至：",
+      transferNote: "转账备注：{code}",
+      backToShop: "返回商店",
+      errorInvalid: "请检查姓名、电话号码和地址。",
+      errorOutOfStock: "{product} 库存不足，请调整购物车中的数量。",
+      errorUnavailable: "{product} 已停售，请从购物车中移除。",
+      errorPriceChanged: "价格或运费刚刚有变动，请查看更新后的金额并重新提交订单。",
+      errorClosed: `在线下单暂停中——请发邮件至 ${CONTACT_EMAIL} 下单。`,
+      errorGeneric: `出现错误，订单未提交。请重试或发邮件至 ${CONTACT_EMAIL}。`,
     },
     contactWidget: {
       toggleLabel: "联系我们",

@@ -30,7 +30,7 @@ export function websiteJsonLd() {
   };
 }
 
-export function productJsonLd(product: Product, locale: Locale) {
+export function productJsonLd(product: Product & { purchasable?: boolean }, locale: Locale) {
   const path = localeHref(locale, `/shop/${product.slug}`);
   return {
     "@context": "https://schema.org",
@@ -45,7 +45,10 @@ export function productJsonLd(product: Product, locale: Locale) {
       url: `${SITE_URL}${path}`,
       priceCurrency: "VND",
       price: product.priceVnd,
-      availability: "https://schema.org/InStock",
+      availability:
+        product.purchasable === false
+          ? "https://schema.org/OutOfStock"
+          : "https://schema.org/InStock",
     },
   };
 }

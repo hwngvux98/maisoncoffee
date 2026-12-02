@@ -9,6 +9,7 @@ import { MOVE_KINDS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
 import { downloadCsv } from "@/lib/erp/csv";
 import type { BomLine, Item, ItemKind, StockMoveKind } from "@/lib/erp/types";
+import { products as webProducts } from "@/lib/products";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
   act, inputClass, td, tdR, th, thR, useLimit,
@@ -76,6 +77,7 @@ export function InventoryView() {
                     {kind === "finished" && <th className={thR}>Giá bán</th>}
                     <th className={thR}>Giá trị tồn</th>
                     <th className={th}>Tình trạng</th>
+                    {kind === "finished" && <th className={th}>Website</th>}
                     <th className={th}></th>
                   </tr>
                 </thead>
@@ -97,6 +99,19 @@ export function InventoryView() {
                         <td className={td}>
                           {have <= 0 ? <Badge tone="bad">Hết hàng</Badge> : have <= i.reorderPoint ? <Badge tone="warn">Sắp hết</Badge> : <Badge tone="good">Đủ hàng</Badge>}
                         </td>
+                        {kind === "finished" && (
+                          <td className={td}>
+                            {!i.productSlug ? (
+                              <span className="text-xs text-ink-500">Không bán online</span>
+                            ) : !i.active ? (
+                              <Badge tone="neutral">Ẩn</Badge>
+                            ) : (
+                              <a href={`/shop/${i.productSlug}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-green-700 hover:underline">
+                                Đang bán ↗
+                              </a>
+                            )}
+                          </td>
+                        )}
                         <td className={`${td} text-right`}>
                           <Button size="sm" variant="ghost" aria-label={`Sửa ${i.name}`} onClick={() => setItemModal(i)}><Pencil size={15} /></Button>
                         </td>
@@ -351,6 +366,27 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
         <label className="flex items-center gap-2 self-end pb-2.5 text-sm">
           <input type="checkbox" className="h-4 w-4 accent-green-700" checked={form.active} onChange={(e) => set("active", e.target.checked)} /> Đang kinh doanh
         </label>
+        {form.kind === "finished" && (
+          <Field
+            label="Sản phẩm trên website"
+            className="sm:col-span-3"
+            hint="Giá bán lẻ, trạng thái kinh doanh và tồn kho của mặt hàng này sẽ hiển thị trên trang sản phẩm đã chọn. Bỏ “Đang kinh doanh” để ẩn khỏi website."
+          >
+            {(id) => (
+              <select id={id} className={inputClass} value={form.productSlug ?? ""} onChange={(e) => set("productSlug", e.target.value || undefined)}>
+                <option value="">Không bán online</option>
+                {webProducts.map((p) => {
+                  const taken = data.items.find((x) => x.productSlug === p.slug && x.id !== form.id);
+                  return (
+                    <option key={p.slug} value={p.slug} disabled={Boolean(taken)}>
+                      {p.name} · {p.variant} (/shop/{p.slug}){taken ? ` — đã gắn với ${taken.sku}` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+          </Field>
+        )}
       </div>
       {form.kind === "finished" && (
         <div className="mt-5">

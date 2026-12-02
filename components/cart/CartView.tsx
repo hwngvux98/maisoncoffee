@@ -10,12 +10,17 @@ import { useCartStore, cartSubtotal } from "@/lib/cart-store";
 import { getProductBySlug } from "@/lib/products";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
+import { useCanBuy, useLivePrice, useStoreCatalog } from "@/components/StoreCatalogProvider";
 
 export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["cart"] }) {
   const items = useCartStore((state) => state.items);
   const setQuantity = useCartStore((state) => state.setQuantity);
   const removeItem = useCartStore((state) => state.removeItem);
-  const subtotal = cartSubtotal(items);
+  const priceOf = useLivePrice();
+  const canBuy = useCanBuy();
+  const catalog = useStoreCatalog();
+  const onlineCheckout = Boolean(catalog?.online);
+  const subtotal = cartSubtotal(items, priceOf);
   const [checkoutNotice, setCheckoutNotice] = useState(false);
 
   if (items.length === 0) {
@@ -58,6 +63,9 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
                   <div className="flex-1">
                     <p className="font-display text-heading-md text-green-700">{product.name}</p>
                     <p className="text-body-sm text-ink-500">{product.variant}</p>
+                    {!canBuy(line.slug, line.quantity) && (
+                      <p className="text-body-sm font-medium text-flag-red">{dict.soldOut}</p>
+                    )}
                   </div>
                   <QuantityStepper
                     quantity={line.quantity}
@@ -65,7 +73,7 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
                     label={dict.quantityLabel}
                   />
                   <p className="w-28 text-right text-body-md font-medium text-ink-900">
-                    {formatVnd(product.priceVnd * line.quantity)}
+                    {formatVnd(priceOf(line.slug) * line.quantity)}
                   </p>
                   <button
                     type="button"
@@ -86,13 +94,22 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
               <span>{formatVnd(subtotal)}</span>
             </div>
             <p className="mt-2 text-body-sm text-ink-500">{dict.shippingNote}</p>
-            <button
-              type="button"
-              onClick={() => setCheckoutNotice(true)}
-              className="mt-6 flex h-12 w-full items-center justify-center rounded-pill bg-gold-500 text-body-md font-medium text-ink-900 transition-colors duration-150 ease-brand hover:bg-gold-600"
-            >
-              {dict.checkout}
-            </button>
+            {onlineCheckout ? (
+              <Link
+                href={localeHref(locale, "/checkout")}
+                className="mt-6 flex h-12 w-full items-center justify-center rounded-pill bg-gold-500 text-body-md font-medium text-ink-900 transition-colors duration-150 ease-brand hover:bg-gold-600"
+              >
+                {dict.checkout}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCheckoutNotice(true)}
+                className="mt-6 flex h-12 w-full items-center justify-center rounded-pill bg-gold-500 text-body-md font-medium text-ink-900 transition-colors duration-150 ease-brand hover:bg-gold-600"
+              >
+                {dict.checkout}
+              </button>
+            )}
             {checkoutNotice && (
               <p className="mt-3 text-body-sm text-ink-500" role="status">
                 {dict.checkoutNotice}

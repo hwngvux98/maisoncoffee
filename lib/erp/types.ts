@@ -194,9 +194,26 @@ export interface CompanyInfo {
   email: string;
 }
 
+/** Online store (website) settings, managed from ERP → Cài đặt. */
+export interface StoreSettings {
+  /** Accept orders from the website checkout. */
+  acceptOnlineOrders: boolean;
+  /** Allow website orders beyond available stock (pre-orders). */
+  allowBackorder: boolean;
+  shippingFee: number;
+  /** Orders with a subtotal at or above this ship free (0 = never free). */
+  freeShippingFrom: number;
+  /** Shown to buyers who choose bank transfer, e.g. "Vietcombank · 0123456789 · CONG TY …". */
+  bankTransferInfo: string;
+  /** Where new-order notification emails go (needs RESEND_API_KEY). Empty = the site's contact email. */
+  notifyEmail: string;
+}
+
 export interface ErpData {
   version: 1;
   company: CompanyInfo;
+  /** Optional for datasets created before the website integration. */
+  store?: StoreSettings;
   /** Date of opening balances (cash accounts + "opening" stock moves). */
   openingDate: ISODate;
   items: Item[];

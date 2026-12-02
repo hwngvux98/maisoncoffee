@@ -4,7 +4,7 @@ import { Reveal } from "@/components/Reveal";
 import { HeroSlideshow } from "@/components/HeroSlideshow";
 import { ProductCard } from "@/components/ProductCard";
 import { WholesaleForm } from "@/components/WholesaleForm";
-import { products } from "@/lib/products";
+import { getStoreProducts } from "@/lib/storefront/products";
 import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
 import { ProductGallery } from "@/components/shop/ProductGallery";
 
@@ -27,9 +27,9 @@ const heroImages2 = [
   "/assets/coffee-expo/maison-cafe-show-hanoi-2026.jpg",
 ];
 
-export function HomeView({ locale }: { locale: Locale }) {
+export async function HomeView({ locale }: { locale: Locale }) {
   const dict = getDictionary(locale);
-  const featured = products.slice(0, 3);
+  const featured = (await getStoreProducts()).slice(0, 3);
 
   const listStoryImage = {
     slug: "whole-bean-250g",
@@ -228,6 +228,7 @@ export function HomeView({ locale }: { locale: Locale }) {
                   locale={locale}
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
+                  soldOutLabel={dict.shop.soldOut}
                 />
               </Reveal>
             ))}

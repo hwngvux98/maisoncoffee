@@ -9,13 +9,25 @@ export function ProductDetailActions({
   slug,
   quantityLabel,
   addToCartLabel,
+  purchasable = true,
+  soldOutLabel,
 }: {
   slug: string;
   quantityLabel: string;
   addToCartLabel: string;
+  purchasable?: boolean;
+  soldOutLabel?: string;
 }) {
   const [quantity, setQuantity] = useState(1);
   const addItem = useCartStore((state) => state.addItem);
+
+  if (!purchasable) {
+    return (
+      <p className="inline-flex h-12 items-center rounded-pill bg-cream-200 px-8 text-body-md font-medium text-ink-500">
+        {soldOutLabel}
+      </p>
+    );
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-4">
