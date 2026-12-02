@@ -1,0 +1,352 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Download } from "lucide-react";
+import { useData } from "@/lib/erp/store";
+import { ACCOUNT_NAME, CHART_OF_ACCOUNTS, balanceSheet, buildJournal, profitAndLoss, trialBalance, type JournalEntry } from "@/lib/erp/ledger";
+import { addMonths, dateVN, endOfMonth, money, moneyShort, monthLabel, startOfMonth, todayISO } from "@/lib/erp/format";
+import { downloadCsv } from "@/lib/erp/csv";
+import { Button, Card, Empty, Field, PageHeader, ShowMore, Stat, TableWrap, Tabs, cx, inputClass, td, tdR, th, thR, useLimit } from "../ui";
+
+type Tab = "pl" | "bs" | "tb" | "journal" | "ledger";
+type Preset = "month" | "prev" | "quarter" | "year" | "custom";
+
+function presetRange(p: Preset, today: string): [string, string] {
+  switch (p) {
+    case "month": return [startOfMonth(today), endOfMonth(today)];
+    case "prev": { const s = addMonths(today, -1); return [s, endOfMonth(s)]; }
+    case "quarter": {
+      const m = Number(today.slice(5, 7));
+      const qs = `${today.slice(0, 4)}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, "0")}-01`;
+      return [qs, endOfMonth(addMonths(qs, 2))];
+    }
+    case "year": return [`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`];
+    default: return [startOfMonth(today), endOfMonth(today)];
+  }
+}
+
+export function AccountingView() {
+  const data = useData();
+  const today = todayISO();
+  const journal = useMemo(() => buildJournal(data), [data]);
+  const [tab, setTab] = useState<Tab>("pl");
+  const [preset, setPreset] = useState<Preset>("month");
+  const [custom, setCustom] = useState<[string, string]>(presetRange("month", today));
+  const [from, to] = preset === "custom" ? custom : presetRange(preset, today);
+  const pl = profitAndLoss(journal, from, to);
+  const tb = trialBalance(journal, from, to);
+  const tbBalanced = Math.abs(tb.reduce((s, r) => s + r.closingDebit - r.closingCredit, 0)) < 1;
+
+  return (
+    <>
+      <PageHeader
+        title="Kế toán"
+        subtitle="Bút toán kép được tự động sinh từ đơn hàng, nhập kho, sản xuất và phiếu thu/chi (hệ thống tài khoản theo TT133, rút gọn)."
+      />
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-end gap-3 p-3">
+          <Field label="Kỳ báo cáo">
+            {(id) => (
+              <select id={id} className={`${inputClass} w-48`} value={preset} onChange={(e) => setPreset(e.target.value as Preset)}>
+                <option value="month">Tháng này</option>
+                <option value="prev">Tháng trước</option>
+                <option value="quarter">Quý này</option>
+                <option value="year">Năm nay</option>
+                <option value="custom">Tùy chọn…</option>
+              </select>
+            )}
+          </Field>
+          {preset === "custom" && (
+            <>
+              <Field label="Từ ngày">{(id) => <input id={id} type="date" className={inputClass} value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} />}</Field>
+              <Field label="Đến ngày">{(id) => <input id={id} type="date" className={inputClass} value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} />}</Field>
+            </>
+          )}
+          <p className="pb-2.5 text-sm text-ink-500">{dateVN(from)} → {dateVN(to)}</p>
+          <p className={cx("ml-auto pb-2.5 text-sm", tbBalanced ? "text-green-700" : "text-flag-red")}>
+            {tbBalanced ? "✓ Sổ cân đối (Nợ = Có)" : "⚠ Sổ không cân đối"}
+          </p>
+        </div>
+      </Card>
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Doanh thu thuần" value={moneyShort(pl.revenue)} />
+        <Stat label="Lợi nhuận gộp" value={moneyShort(pl.grossProfit)} sub={pl.revenue ? `Biên ${((pl.grossProfit / pl.revenue) * 100).toFixed(1)}%` : undefined} />
+        <Stat label="Chi phí hoạt động" value={moneyShort(pl.selling + pl.admin)} />
+        <Stat label="Lợi nhuận trước thuế" value={moneyShort(pl.netProfit)} tone={pl.netProfit < 0 ? "bad" : "good"} sub={pl.revenue ? `Biên ròng ${((pl.netProfit / pl.revenue) * 100).toFixed(1)}%` : undefined} />
+      </div>
+
+      <Tabs<Tab>
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "pl", label: "Kết quả kinh doanh" },
+          { id: "bs", label: "Bảng cân đối kế toán" },
+          { id: "tb", label: "Cân đối số phát sinh" },
+          { id: "journal", label: "Nhật ký chung" },
+          { id: "ledger", label: "Sổ cái" },
+        ]}
+      />
+
+      {tab === "pl" && <PLReport journal={journal} from={from} to={to} />}
+      {tab === "bs" && <BSReport journal={journal} at={to} />}
+      {tab === "tb" && (
+        <Card title={`Bảng cân đối số phát sinh ${dateVN(from)} – ${dateVN(to)}`}>
+          <TableWrap>
+            <thead>
+              <tr>
+                <th className={th} rowSpan={2}>TK</th>
+                <th className={th} rowSpan={2}>Tên tài khoản</th>
+                <th className={thR} colSpan={2}>Số dư đầu kỳ</th>
+                <th className={thR} colSpan={2}>Phát sinh trong kỳ</th>
+                <th className={thR} colSpan={2}>Số dư cuối kỳ</th>
+              </tr>
+              <tr>
+                {["Nợ", "Có", "Nợ", "Có", "Nợ", "Có"].map((h, i) => <th key={i} className={thR}>{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {tb.map((r) => (
+                <tr key={r.account.code}>
+                  <td className={`${td} font-mono`}>{r.account.code}</td>
+                  <td className={td}>{r.account.name}</td>
+                  {[r.openingDebit, r.openingCredit, r.debit, r.credit, r.closingDebit, r.closingCredit].map((v, i) => (
+                    <td key={i} className={`${tdR} ${v ? "" : "text-ink-300"}`}>{v ? money(v) : "—"}</td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="bg-cream-050 font-semibold">
+                <td className={td} colSpan={2}>Tổng cộng</td>
+                {(["openingDebit", "openingCredit", "debit", "credit", "closingDebit", "closingCredit"] as const).map((k) => (
+                  <td key={k} className={tdR}>{money(tb.reduce((s, r) => s + r[k], 0))}</td>
+                ))}
+              </tr>
+            </tbody>
+          </TableWrap>
+        </Card>
+      )}
+      {tab === "journal" && <JournalList journal={journal} from={from} to={to} />}
+      {tab === "ledger" && <AccountLedger journal={journal} from={from} to={to} />}
+    </>
+  );
+}
+
+function PLReport({ journal, from, to }: { journal: JournalEntry[]; from: string; to: string }) {
+  const today = todayISO();
+  const months = Array.from({ length: 6 }, (_, i) => addMonths(today, i - 5));
+  const cols = [{ key: "period", label: "Kỳ đã chọn", pl: profitAndLoss(journal, from, to) }, ...months.map((m) => ({ key: m, label: monthLabel(m), pl: profitAndLoss(journal, m, endOfMonth(m)) }))];
+  const rows: { label: string; key: keyof ReturnType<typeof profitAndLoss>; bold?: boolean; neg?: boolean; code?: string }[] = [
+    { label: "Doanh thu bán hàng", key: "revenue", code: "511" },
+    { label: "Giá vốn hàng bán", key: "cogs", neg: true, code: "632" },
+    { label: "Lợi nhuận gộp", key: "grossProfit", bold: true },
+    { label: "Chi phí bán hàng", key: "selling", neg: true, code: "641" },
+    { label: "Chi phí quản lý doanh nghiệp", key: "admin", neg: true, code: "642" },
+    { label: "Lợi nhuận thuần từ HĐKD", key: "operatingProfit", bold: true },
+    { label: "Thu nhập khác", key: "otherIncome", code: "711" },
+    { label: "Chi phí khác", key: "otherExpense", neg: true, code: "811" },
+    { label: "Lợi nhuận kế toán trước thuế", key: "netProfit", bold: true },
+  ];
+  return (
+    <Card
+      title="Báo cáo kết quả hoạt động kinh doanh"
+      actions={
+        <Button size="sm" onClick={() => downloadCsv("ket-qua-kinh-doanh.csv", ["Chỉ tiêu", ...cols.map((c) => c.label)], rows.map((r) => [r.label, ...cols.map((c) => Math.round(c.pl[r.key]))]))}>
+          <Download size={14} /> CSV
+        </Button>
+      }
+    >
+      <TableWrap>
+        <thead>
+          <tr>
+            <th className={th}>Chỉ tiêu</th>
+            {cols.map((c) => <th key={c.key} className={cx(thR, c.key === "period" && "bg-cream-050")}>{c.label}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className={r.bold ? "bg-cream-050/50 font-semibold" : ""}>
+              <td className={td}>{r.label}{r.code && <span className="ml-1 text-xs text-ink-500">({r.code})</span>}</td>
+              {cols.map((c) => {
+                const v = c.pl[r.key];
+                return (
+                  <td key={c.key} className={cx(tdR, c.key === "period" && "bg-cream-050", r.bold && v < 0 && "text-flag-red")}>
+                    {r.neg && v ? `(${moneyShort(v)})` : moneyShort(v)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </TableWrap>
+      <p className="border-t border-line px-4 py-2.5 text-xs text-ink-500">Chưa trích thuế TNDN. Số trong ngoặc là chi phí.</p>
+    </Card>
+  );
+}
+
+function BSSection({ title, rows, total }: { title: string; rows: { code: string; name: string; amount: number }[]; total: number }) {
+  return (
+    <>
+      <tr className="bg-cream-050 font-semibold"><td className={td} colSpan={2}>{title}</td><td className={tdR}>{money(total)}</td></tr>
+      {rows.map((r) => (
+        <tr key={r.code}>
+          <td className={`${td} font-mono text-xs`}>{r.code}</td>
+          <td className={td}>{r.name}</td>
+          <td className={`${tdR} ${r.amount < 0 ? "text-flag-red" : ""}`}>{money(r.amount)}</td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function BSReport({ journal, at }: { journal: JournalEntry[]; at: string }) {
+  const bs = balanceSheet(journal, at);
+  const ok = Math.abs(bs.totalAssets - bs.totalLiabilities - bs.totalEquity) < 1;
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Card title={`Tài sản tại ${dateVN(at)}`}>
+        <TableWrap>
+          <tbody>
+            <BSSection title="TỔNG TÀI SẢN" rows={bs.assets} total={bs.totalAssets} />
+          </tbody>
+        </TableWrap>
+      </Card>
+      <Card title={`Nguồn vốn tại ${dateVN(at)}`} actions={<span className={`text-sm ${ok ? "text-green-700" : "text-flag-red"}`}>{ok ? "✓ Tài sản = Nguồn vốn" : "⚠ Lệch"}</span>}>
+        <TableWrap>
+          <tbody>
+            <BSSection title="NỢ PHẢI TRẢ" rows={bs.liabilities} total={bs.totalLiabilities} />
+            <BSSection title="VỐN CHỦ SỞ HỮU" rows={bs.equity} total={bs.totalEquity} />
+            <tr className="font-semibold"><td className={td} colSpan={2}>TỔNG NGUỒN VỐN</td><td className={tdR}>{money(bs.totalLiabilities + bs.totalEquity)}</td></tr>
+          </tbody>
+        </TableWrap>
+      </Card>
+    </div>
+  );
+}
+
+function JournalList({ journal, from, to }: { journal: JournalEntry[]; from: string; to: string }) {
+  const [account, setAccount] = useState("");
+  const { limit, more } = useLimit(40);
+  const list = journal.filter((e) => e.date >= from && e.date <= to && (!account || e.lines.some((l) => l.account === account))).reverse();
+  return (
+    <Card
+      title={
+        <select aria-label="Tài khoản" className={`${inputClass} h-9 w-auto font-normal`} value={account} onChange={(e) => setAccount(e.target.value)}>
+          <option value="">Mọi tài khoản</option>
+          {CHART_OF_ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} – {a.name}</option>)}
+        </select>
+      }
+      actions={
+        <Button
+          size="sm"
+          onClick={() =>
+            downloadCsv("nhat-ky-chung.csv", ["Ngày", "Chứng từ", "Diễn giải", "TK", "Tên TK", "Nợ", "Có"],
+              list.flatMap((e) => e.lines.map((l) => [e.date, e.ref, e.description, l.account, ACCOUNT_NAME[l.account] ?? "", l.debit || "", l.credit || ""])))
+          }
+        >
+          <Download size={14} /> CSV
+        </Button>
+      }
+    >
+      {list.length ? (
+        <>
+          <TableWrap>
+            <thead>
+              <tr>
+                <th className={th}>Ngày</th>
+                <th className={th}>Chứng từ</th>
+                <th className={th}>Diễn giải</th>
+                <th className={th}>TK</th>
+                <th className={thR}>Nợ</th>
+                <th className={thR}>Có</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.slice(0, limit).flatMap((e) =>
+                e.lines.map((l, i) => (
+                  <tr key={`${e.id}-${i}`} className={i > 0 ? "border-t-0!" : ""}>
+                    <td className={td}>{i === 0 ? dateVN(e.date) : ""}</td>
+                    <td className={td}>{i === 0 ? e.ref : ""}</td>
+                    <td className={`${td} text-ink-700`}>{i === 0 ? e.description : ""}</td>
+                    <td className={`${td} font-mono ${l.credit ? "pl-8" : ""}`} title={ACCOUNT_NAME[l.account]}>{l.account}</td>
+                    <td className={tdR}>{l.debit ? money(l.debit) : ""}</td>
+                    <td className={tdR}>{l.credit ? money(l.credit) : ""}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </TableWrap>
+          <ShowMore shown={Math.min(limit, list.length)} total={list.length} onMore={more} />
+        </>
+      ) : (
+        <Empty>Không có bút toán trong kỳ.</Empty>
+      )}
+    </Card>
+  );
+}
+
+function AccountLedger({ journal, from, to }: { journal: JournalEntry[]; from: string; to: string }) {
+  const [account, setAccount] = useState("111");
+  const { limit, more } = useLimit(100);
+  const acc = CHART_OF_ACCOUNTS.find((a) => a.code === account)!;
+  const debitNormal = acc.type === "asset" || acc.type === "expense";
+  let opening = 0;
+  const rows: { e: JournalEntry; debit: number; credit: number; bal: number }[] = [];
+  for (const e of journal) {
+    if (e.date > to) continue;
+    for (const l of e.lines) {
+      if (l.account !== account) continue;
+      const delta = debitNormal ? l.debit - l.credit : l.credit - l.debit;
+      if (e.date < from) opening += delta;
+      else rows.push({ e, debit: l.debit, credit: l.credit, bal: 0 });
+    }
+  }
+  let running = opening;
+  for (const r of rows) {
+    running += debitNormal ? r.debit - r.credit : r.credit - r.debit;
+    r.bal = running;
+  }
+  const td2 = rows.reduce((s, r) => s + r.debit, 0);
+  const tc2 = rows.reduce((s, r) => s + r.credit, 0);
+  return (
+    <Card
+      title={
+        <select aria-label="Tài khoản" className={`${inputClass} h-9 w-auto font-normal`} value={account} onChange={(e) => setAccount(e.target.value)}>
+          {CHART_OF_ACCOUNTS.map((a) => <option key={a.code} value={a.code}>{a.code} – {a.name}</option>)}
+        </select>
+      }
+      actions={<span className="text-sm text-ink-500">Đầu kỳ {money(opening)} · PS Nợ {moneyShort(td2)} · PS Có {moneyShort(tc2)} · Cuối kỳ <strong className="text-ink-900">{money(running)}</strong></span>}
+    >
+      {rows.length ? (
+        <>
+          <TableWrap>
+            <thead>
+              <tr>
+                <th className={th}>Ngày</th>
+                <th className={th}>Chứng từ</th>
+                <th className={th}>Diễn giải</th>
+                <th className={thR}>Nợ</th>
+                <th className={thR}>Có</th>
+                <th className={thR}>Số dư</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, limit).map((r, i) => (
+                <tr key={`${r.e.id}-${i}`}>
+                  <td className={td}>{dateVN(r.e.date)}</td>
+                  <td className={td}>{r.e.ref}</td>
+                  <td className={td}>{r.e.description}</td>
+                  <td className={tdR}>{r.debit ? money(r.debit) : ""}</td>
+                  <td className={tdR}>{r.credit ? money(r.credit) : ""}</td>
+                  <td className={`${tdR} font-medium`}>{money(r.bal)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+          <ShowMore shown={Math.min(limit, rows.length)} total={rows.length} onMore={more} />
+        </>
+      ) : (
+        <Empty>Không có phát sinh trong kỳ.</Empty>
+      )}
+    </Card>
+  );
+}
