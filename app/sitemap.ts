@@ -4,7 +4,7 @@ import { brewMethods } from "@/lib/brewing-guides";
 import { SITE_URL } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const staticPaths = ["", "/shop", "/cart", "/brewing-guides"];
+  const staticPaths = ["", "/export", "/shop", "/cart", "/brewing-guides"];
   const entries: MetadataRoute.Sitemap = [];
 
   for (const path of staticPaths) {

@@ -18,6 +18,7 @@ Copy `.env.example` to `.env.local` and fill in:
 | Variable | Required for | Notes |
 | --- | --- | --- |
 | `RESEND_API_KEY` | `/api/wholesale` route | Sends the wholesale sample-kit request email via [Resend](https://resend.com). Without it the form returns a real error state (the failure path is intentional, not a bug). |
+| `RESEND_FROM_DOMAIN` | Outgoing email | Domain the site sends from (`wholesale@`, `orders@`). Defaults to `maisoncoffeevn.com`. It must be verified at resend.com/domains, or every send fails. |
 | `DATABASE_URL` | `/admin` ERP (shared data) | PostgreSQL connection string. Set it to share one dataset across all staff/devices; tables are created on first use. Unset = browser-only storage. |
 | `ADMIN_PASSWORD` | `/admin` ERP | Shared password for the internal ERP. Required in production; dev falls back to `maison-admin`. Changing it signs everyone out. |
 | `NEXT_PUBLIC_SITE_URL` | SEO metadata, sitemap, JSON-LD | Falls back to `https://maisoncoffeevn.com`, the production domain. |
@@ -25,6 +26,7 @@ Copy `.env.example` to `.env.local` and fill in:
 ## Structure
 
 - `app/(en)/*` — English routes (`/`, `/shop`, `/shop/[slug]`, `/cart`)
+- `app/(en)/export`, `app/vi/export`, `app/zh/export` — Export & Wholesale (B2B) page; copy in `lib/export-copy.ts`, UI in `components/export/*`, inquiry form posts to `/api/wholesale`
 - `app/vi/*` — Vietnamese routes (`/vi`, `/vi/shop`, `/vi/shop/[slug]`, `/vi/cart`)
 - `lib/i18n.ts` — the EN/VI copy dictionary consumed by both route groups (**the Vietnamese copy should be reviewed by a native speaker before launch**)
 - `lib/products.ts` — typed product catalog (single source of truth for both locales)
