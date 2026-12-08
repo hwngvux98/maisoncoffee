@@ -7,7 +7,7 @@ import { z } from "zod";
 import { dbConfigured, executeCommand } from "@/lib/erp/db";
 import { orderTotals, storeSettings } from "@/lib/erp/ops";
 import { CATALOG_TAG } from "@/lib/storefront/catalog";
-import { CONTACT_EMAIL } from "@/lib/site";
+import { CONTACT_EMAIL, emailFrom } from "@/lib/site";
 
 /**
  * Website checkout → ERP order. This is a public Server Function (anyone can
@@ -118,7 +118,7 @@ async function notifyShop(code: string, input: z.output<typeof orderSchema>, tot
   try {
     const lines = input.lines.map((l) => `- ${l.slug} × ${l.qty}`).join("\n");
     const { error } = await new Resend(apiKey).emails.send({
-      from: "Maison Coffee Orders <orders@maisoncoffee.vn>",
+      from: emailFrom("Maison Coffee Orders", "orders"),
       to,
       replyTo: input.email || undefined,
       subject: `Đơn website mới ${code} — ${input.name}`,
