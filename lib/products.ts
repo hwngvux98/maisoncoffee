@@ -89,12 +89,12 @@ export const products: Product[] = [
     priceVnd: 200000,
     badge: "Bestseller",
     form: "whole-bean",
-    image: "/assets/whole-bean-bag-image-english.png",
+    image: "/assets/whole-bean-bag-image-english.webp",
     imageAlt:
       "250g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
     images: [
       {
-        src: "/assets/whole-bean-bag-image-english.png",
+        src: "/assets/whole-bean-bag-image-english.webp",
         alt: "250g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
       },
       {
@@ -102,7 +102,7 @@ export const products: Product[] = [
         alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
       },
       {
-        src: "/assets/pour-over-maison.png",
+        src: "/assets/pour-over-maison.jpg",
         alt: "Pour-over brewing of Maison Specialty coffee beside the whole bean bag",
       },
       {
@@ -120,12 +120,12 @@ export const products: Product[] = [
     variant: "Drip · 10 bags × 8g",
     priceVnd: 125000,
     form: "drip",
-    image: "/assets/drip-bag-box-english.png",
+    image: "/assets/drip-bag-box-english.webp",
     imageAlt:
       "Box of 10 Maison Specialty drip coffee bags from Sơn La, Vietnam",
     images: [
       {
-        src: "/assets/drip-bag-box-english.png",
+        src: "/assets/drip-bag-box-english.webp",
         alt: "Box of 10 Maison Specialty drip coffee bags from Sơn La, Vietnam",
       },
       {
@@ -147,12 +147,12 @@ export const products: Product[] = [
     variant: "Whole Bean · 500g",
     priceVnd: 370000,
     form: "whole-bean",
-    image: "/assets/whole-bean-bag-image-english.png",
+    image: "/assets/whole-bean-bag-image-english.webp",
     imageAlt:
       "500g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
     images: [
       {
-        src: "/assets/whole-bean-bag-image-english.png",
+        src: "/assets/whole-bean-bag-image-english.webp",
         alt: "500g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
       },
       {
@@ -160,7 +160,7 @@ export const products: Product[] = [
         alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
       },
       {
-        src: "/assets/pour-over-maison.png",
+        src: "/assets/pour-over-maison.jpg",
         alt: "Pour-over brewing of Maison Specialty coffee beside the whole bean bag",
       },
       {
@@ -179,11 +179,11 @@ export const products: Product[] = [
     priceVnd: 62000,
     badge: "Dùng thử",
     form: "drip",
-    image: "/assets/drip-bag-box-english.png",
+    image: "/assets/drip-bag-box-english.webp",
     imageAlt: "Box of 5 Maison Specialty drip coffee bags from Sơn La, Vietnam",
     images: [
       {
-        src: "/assets/drip-bag-box-english.png",
+        src: "/assets/drip-bag-box-english.webp",
         alt: "Box of 5 Maison Specialty drip coffee bags from Sơn La, Vietnam",
       },
       {
@@ -206,12 +206,12 @@ export const products: Product[] = [
     priceVnd: 720000,
     badge: "Tiết kiệm nhất",
     form: "whole-bean",
-    image: "/assets/whole-bean-bag-image-english.png",
+    image: "/assets/whole-bean-bag-image-english.webp",
     imageAlt:
       "1kg bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
     images: [
       {
-        src: "/assets/whole-bean-bag-image-english.png",
+        src: "/assets/whole-bean-bag-image-english.webp",
         alt: "1kg bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
       },
       {
@@ -219,7 +219,7 @@ export const products: Product[] = [
         alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
       },
       {
-        src: "/assets/pour-over-maison.png",
+        src: "/assets/pour-over-maison.jpg",
         alt: "Pour-over brewing of Maison Specialty coffee beside the whole bean bag",
       },
       {

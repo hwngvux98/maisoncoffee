@@ -9,7 +9,7 @@ import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
 import { ProductGallery } from "@/components/shop/ProductGallery";
 
 const heroImages = [
-  "/assets/coffee-hill.png",
+  "/assets/coffee-hill.jpg",
   "/assets/Cherry_32_16.jpg",
   "/assets/cafe-nguyen-ban-minh-tien.jpg",
   "/assets/coffee-fruit.webp",
@@ -38,7 +38,7 @@ export async function HomeView({ locale }: { locale: Locale }) {
     priceVnd: 200000,
     badge: "Bestseller",
     form: "whole-bean",
-    image: "/assets/whole-bean-bag-image-english.png",
+    image: "/assets/whole-bean-bag-image-english.webp",
     imageAlt:
       "250g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
     images: [
@@ -51,11 +51,11 @@ export async function HomeView({ locale }: { locale: Locale }) {
         alt: "Maison Specialty drip coffee bag and box standing on honey-processed cherries drying in the highland sun",
       },
       {
-        src: "/assets/roaster-probat.png",
+        src: "/assets/roaster-probat.webp",
         alt: "Coffee beans tumbling in the roasting drum and cooling tray at Maison Coffee's roastery",
       },
       {
-        src: "/assets/roaster.gif",
+        src: "/assets/roaster.webp",
         alt: "Coffee beans roasting and cooling in motion at Maison Coffee's roastery",
       },
       {
@@ -171,7 +171,7 @@ export async function HomeView({ locale }: { locale: Locale }) {
                 ))}
               </div>
               <Link
-                href={`${homeHref(locale)}#wholesale`}
+                href={localeHref(locale, "/export")}
                 className="mt-8 inline-flex h-12 items-center justify-center rounded-pill bg-green-700 px-8 text-body-md font-medium text-cream-050 transition-all duration-150 ease-brand hover:-translate-y-0.5 hover:bg-green-800"
               >
                 {dict.story.cta}
