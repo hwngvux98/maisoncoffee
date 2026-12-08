@@ -27,7 +27,7 @@ export function Header({
     { label: dict.brewGuide, href: localeHref(locale, "/brewing-guides") },
     { label: dict.story, href: `${homeHref(locale)}#story` },
     { label: dict.roasting, href: `${homeHref(locale)}#roasting` },
-    { label: dict.wholesale, href: `${homeHref(locale)}#wholesale` },
+    { label: dict.wholesale, href: localeHref(locale, "/export") },
   ];
 
   return (

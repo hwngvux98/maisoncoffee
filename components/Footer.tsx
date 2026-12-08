@@ -79,7 +79,7 @@ export function Footer({
             </li>
             <li>
               <Link
-                href={`${homeHref(locale)}#wholesale`}
+                href={localeHref(locale, "/export")}
                 className="hover:text-cream-050"
               >
                 {dict.wholesaleLink}
