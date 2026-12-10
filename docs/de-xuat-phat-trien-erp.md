@@ -252,7 +252,7 @@ Tính năng:
 
 | Giai đoạn | Thời lượng ước tính* | Nội dung | Kết quả nghiệm thu |
 | --- | --- | --- | --- |
-| **0. Nền tảng** | 3–4 tuần | Test cho `ops`/`ledger`; chuyển sang bảng quan hệ + migration dữ liệu; người dùng & phân quyền; hủy-đảo thay xoá; khoá sổ; audit log | Số dư cũ = số dư mới; mỗi nhân viên một tài khoản; CI chạy test |
+| **0. Nền tảng** ✅ *đã làm (12/2026)* | — | Test cho `ops`/`ledger`; chuyển sang lưu theo bảng + migration dữ liệu tự động; người dùng & phân quyền; hủy-đảo thay xoá; khoá sổ; audit log; CI | Số dư cũ = số dư mới; mỗi nhân viên một tài khoản; CI chạy test — xem mục 10 |
 | **1. Sản xuất & QC** | 3–4 tuần | Lô/HSD, tách Rang–Đóng gói, mẻ rang & hao hụt thực, phiếu QC, tem QR, truy xuất | Truy được 1 gói bất kỳ về lô nhân xanh; lô chưa Đạt không bán được |
 | **2. Bán hàng & CRM** | 3 tuần | Biến thể SKU, bảng giá, báo giá, trả hàng, hạn mức công nợ, vận chuyển GHN/GHTK, VietQR + webhook ngân hàng | Sale chạy trọn vòng đơn B2B trên ERP |
 | **3. Shopee** | 3–4 tuần (+ thời gian Shopee duyệt app) | Kết nối shop, ghép SKU, đẩy tồn, kéo đơn, giao hàng, escrow & đối soát | Đơn Shopee tự vào ERP < 10 phút; tồn 2 bên khớp |
@@ -274,3 +274,18 @@ Tính năng:
 5. Shopee: một shop hay nhiều shop? Có bán combo/quà tặng không (ảnh hưởng ghép SKU)?
 6. Chính sách tồn: % tồn đẩy lên Shopee, tồn đệm an toàn mỗi SKU?
 7. Tiêu chí QC chuẩn của Maison (ngưỡng độ ẩm, điểm cupping tối thiểu, HSD)?
+
+---
+
+## 10. Giai đoạn 0 đã triển khai (12/2026)
+
+- **Lưu trữ theo bảng:** mỗi loại chứng từ một bảng PostgreSQL (`erp_orders`, `erp_stock_moves`, `erp_vouchers`…), mỗi bản ghi một dòng, có cột tra cứu (mã, ngày, trạng thái…) và index. Mỗi thao tác chỉ ghi các dòng thay đổi; trình duyệt chỉ tải các dòng thay đổi. Dữ liệu cũ (1 khối JSON `erp_state`) được **tự chuyển** ở lần chạy đầu và giữ nguyên bảng cũ làm bản sao lưu. Vẫn dùng Postgres trên Vercel (Neon) — không cần thêm database.
+- **Tài khoản & phân quyền:** 4 vai trò Quản trị / Sale / Kế toán / Kho & Sản xuất–QC, kiểm tra trên máy chủ cho từng trang và từng thao tác. Mật khẩu chung chỉ còn dùng để thiết lập lần đầu hoặc khôi phục.
+- **Không xóa chứng từ đã ghi sổ:** hủy phiếu thu/chi bằng phiếu đảo; hủy đơn đã xác nhận bằng dòng hoàn kho + bút toán đảo vào ngày hủy.
+- **Khóa sổ theo ngày**: Kế toán khóa thêm, chỉ Quản trị mở lại.
+- **Nhật ký** ghi tài khoản, vai trò, nội dung và dữ liệu lệnh; ghi cả đăng nhập và thay đổi người dùng.
+- **Kiểm thử:** 36 test tự động (quy tắc nghiệp vụ, sổ cái cân, phân quyền, đồng bộ theo dòng, PostgreSQL thật: chuyển dữ liệu, 25 thao tác đồng thời không bán vượt tồn, phiên đăng nhập) + CI GitHub Actions.
+
+**Còn lại / giới hạn đã biết:**
+- Trình duyệt vẫn tải **toàn bộ** dữ liệu ở lần mở đầu tiên (sau đó chỉ tải phần thay đổi), và mọi vai trò đều nhận dữ liệu thô (giao diện ẩn theo quyền, máy chủ chặn mọi thao tác ghi trái quyền). Phân trang phía máy chủ + lọc dữ liệu theo vai trò nên làm cùng giai đoạn 2–3, trước khi lượng đơn Shopee lớn.
+- Bảng `erp_state` cũ có thể xóa sau khi đã chạy ổn định vài tuần.

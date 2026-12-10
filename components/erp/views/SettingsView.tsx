@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Cloud, Download, HardDrive, Pencil, Plus, RotateCcw, Upload } from "lucide-react";
 import { storeSettings, uid } from "@/lib/erp/ops";
-import { readLocalCopy, useData, useErp } from "@/lib/erp/store";
+import { applyServerResult, readLocalCopy, useData, useErp, useRole } from "@/lib/erp/store";
+import { PeriodLockCard, UsersCard } from "./SettingsAdmin";
 import { validateImport } from "@/lib/erp/commands";
 import { activityLog, restoreSnapshot, snapshots } from "@/app/admin/erp-actions";
 import type { LogEntry, SnapshotInfo } from "@/lib/erp/db";
 import { money, todayISO } from "@/lib/erp/format";
 import { CASH_KINDS } from "@/lib/erp/labels";
+import { ROLES, type Role } from "@/lib/erp/permissions";
 import { downloadBlob } from "@/lib/erp/csv";
 import type { CashAccount, CashAccountKind, CompanyInfo, ErpData, StoreSettings } from "@/lib/erp/types";
 import { Button, Card, Field, Modal, NumberInput, PageHeader, TableWrap, act, inputClass, td, tdR, th, thR, toast, toastError } from "../ui";
@@ -26,6 +28,8 @@ export function SettingsView() {
   };
 
   const mode = useErp((s) => s.mode);
+  const role = useRole();
+  const isAdmin = role === "admin";
   const everyone = mode === "remote" ? " của TẤT CẢ người dùng" : "";
 
   const importJson = async (file: File) => {
@@ -48,8 +52,10 @@ export function SettingsView() {
 
   return (
     <>
-      <PageHeader title="Cài đặt" subtitle="Thông tin doanh nghiệp, tài khoản tiền và sao lưu dữ liệu." />
+      <PageHeader title="Cài đặt" subtitle="Thông tin doanh nghiệp, người dùng, tài khoản tiền, khóa sổ và sao lưu dữ liệu." />
       <div className="grid gap-4 xl:grid-cols-2">
+        {isAdmin && mode === "remote" && <UsersCard />}
+        {isAdmin && (
         <Card title="Thông tin doanh nghiệp" actions={<Button size="sm" variant="primary" onClick={() => act({ type: "updateCompany", company }, "Đã lưu thông tin.")}>Lưu</Button>}>
           <div className="grid gap-3 p-4 sm:grid-cols-2">
             <Field label="Tên doanh nghiệp" className="sm:col-span-2">{(id) => <input id={id} className={inputClass} value={company.name} onChange={(e) => set("name", e.target.value)} />}</Field>
@@ -59,8 +65,11 @@ export function SettingsView() {
             <Field label="Địa chỉ">{(id) => <input id={id} className={inputClass} value={company.address} onChange={(e) => set("address", e.target.value)} />}</Field>
           </div>
         </Card>
+        )}
 
-        <StoreCard />
+        <PeriodLockCard />
+
+        {isAdmin && <StoreCard />}
 
         <Card
           title="Tài khoản tiền"
@@ -88,6 +97,7 @@ export function SettingsView() {
           </TableWrap>
         </Card>
 
+        {isAdmin && (
         <Card title="Sao lưu & khôi phục" className="xl:col-span-2">
           <div className="space-y-4 p-4 text-sm">
             <StorageNotice />
@@ -115,8 +125,9 @@ export function SettingsView() {
             </p>
           </div>
         </Card>
+        )}
       </div>
-      {mode === "remote" && <RemoteHistory />}
+      {mode === "remote" && <RemoteHistory admin={isAdmin} />}
       {account && <AccountModal account={account} onClose={() => setAccount(null)} />}
     </>
   );
@@ -199,14 +210,14 @@ function StorageNotice() {
   );
 }
 
-function RemoteHistory() {
+function RemoteHistory({ admin }: { admin: boolean }) {
   const version = useErp((s) => s.version);
   const [log, setLog] = useState<LogEntry[] | null>(null);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    Promise.all([activityLog(), snapshots()])
+    Promise.all([activityLog(), admin ? snapshots() : Promise.resolve([])])
       .then(([l, s]) => {
         if (!alive) return;
         setLog(l);
@@ -217,7 +228,7 @@ function RemoteHistory() {
     return () => {
       alive = false;
     };
-  }, [version]);
+  }, [version, admin]);
 
   const fmt = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
 
@@ -226,7 +237,7 @@ function RemoteHistory() {
     try {
       const r = await restoreSnapshot(s.id);
       if (!r.ok) return toastError(r.error);
-      useErp.setState({ data: r.data, version: r.version });
+      applyServerResult(r.version, r.delta);
       toast("Đã khôi phục bản lưu.");
     } catch {
       toastError("Không khôi phục được, vui lòng thử lại.");
@@ -235,7 +246,7 @@ function RemoteHistory() {
 
   return (
     <div className="mt-4 grid gap-4 xl:grid-cols-3">
-      <Card title="Nhật ký thao tác" className="xl:col-span-2">
+      <Card title="Nhật ký thao tác" className={admin ? "xl:col-span-2" : "xl:col-span-3"}>
         {failed ? (
           <p className="p-4 text-sm text-flag-red">Không tải được nhật ký.</p>
         ) : !log ? (
@@ -249,6 +260,7 @@ function RemoteHistory() {
                 <tr>
                   <th className={th}>Thời gian</th>
                   <th className={th}>Người thao tác</th>
+                  <th className={th}>Vai trò</th>
                   <th className={th}>Nội dung</th>
                 </tr>
               </thead>
@@ -257,6 +269,7 @@ function RemoteHistory() {
                   <tr key={e.id}>
                     <td className={`${td} whitespace-nowrap`}>{fmt(e.at)}</td>
                     <td className={td}>{e.actor}</td>
+                    <td className={td}>{e.role && e.role in ROLES ? ROLES[e.role as Role].label : e.role === "system" ? "Website" : "—"}</td>
                     <td className={td}>{e.summary}</td>
                   </tr>
                 ))}
@@ -265,7 +278,7 @@ function RemoteHistory() {
           </div>
         )}
       </Card>
-      <Card title="Bản lưu tự động">
+      {admin && <Card title="Bản lưu tự động">
         <div className="p-4 text-sm">
           <p className="mb-3 text-ink-500">Tự lưu toàn bộ dữ liệu trước mỗi lần khôi phục / nạp lại / xóa trắng.</p>
           {snaps.length === 0 ? (
@@ -284,7 +297,7 @@ function RemoteHistory() {
             </ul>
           )}
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }

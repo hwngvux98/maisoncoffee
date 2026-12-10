@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Download, Factory, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { uid } from "@/lib/erp/ops";
-import { useData } from "@/lib/erp/store";
+import { useData, useRole } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
 import { MOVE_KINDS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
@@ -19,6 +19,7 @@ type Tab = "stock" | "production" | "moves" | "adjust";
 
 export function InventoryView() {
   const data = useData();
+  const role = useRole();
   const [tab, setTab] = useState<Tab>("stock");
   const [itemModal, setItemModal] = useState<Item | "new" | null>(null);
   const [cardItem, setCardItem] = useState<Item | null>(null);
@@ -37,9 +38,13 @@ export function InventoryView() {
         subtitle="Tồn kho tính theo phương pháp bình quân gia quyền. Lệnh sản xuất trừ nguyên liệu theo định mức (BOM) và nhập thành phẩm."
         actions={
           <>
-            <Button onClick={() => setAdjOpen(true)}><SlidersHorizontal size={16} /> Kiểm kê / điều chỉnh</Button>
-            <Button onClick={() => setProdOpen(true)}><Factory size={16} /> Lệnh sản xuất</Button>
-            <Button variant="primary" onClick={() => setItemModal("new")}><Plus size={16} /> Thêm mặt hàng</Button>
+            {(role === "admin" || role === "production") && (
+              <>
+                <Button onClick={() => setAdjOpen(true)}><SlidersHorizontal size={16} /> Kiểm kê / điều chỉnh</Button>
+                <Button onClick={() => setProdOpen(true)}><Factory size={16} /> Lệnh sản xuất</Button>
+              </>
+            )}
+            {role === "admin" && <Button variant="primary" onClick={() => setItemModal("new")}><Plus size={16} /> Thêm mặt hàng</Button>}
           </>
         }
       />
@@ -113,7 +118,7 @@ export function InventoryView() {
                           </td>
                         )}
                         <td className={`${td} text-right`}>
-                          <Button size="sm" variant="ghost" aria-label={`Sửa ${i.name}`} onClick={() => setItemModal(i)}><Pencil size={15} /></Button>
+                          {role === "admin" && <Button size="sm" variant="ghost" aria-label={`Sửa ${i.name}`} onClick={() => setItemModal(i)}><Pencil size={15} /></Button>}
                         </td>
                       </tr>
                     );

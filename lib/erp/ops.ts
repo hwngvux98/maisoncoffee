@@ -36,6 +36,23 @@ function fail(message: string): never {
   throw new ErpError(message);
 }
 
+function dmy(date: ISODate): string {
+  return `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+}
+
+/**
+ * Refuse anything dated in a closed period (ErpData.lockedThrough). Closed
+ * months stay exactly as reported; corrections are booked in an open period.
+ */
+export function assertOpen(data: ErpData, date: ISODate, what = "Chứng từ") {
+  if (data.lockedThrough && date <= data.lockedThrough)
+    fail(`${what} ngày ${dmy(date)} thuộc kỳ đã khóa sổ (đến hết ${dmy(data.lockedThrough)}). Hãy ghi vào kỳ đang mở.`);
+}
+
+export function isLocked(data: ErpData, date: ISODate): boolean {
+  return Boolean(data.lockedThrough && date <= data.lockedThrough);
+}
+
 export function nextCode(
   data: ErpData,
   prefix: string,
@@ -152,7 +169,9 @@ export function upsertSupplier(
 
 export function upsertCashAccount(data: ErpData, input: CashAccount): ErpData {
   if (!input.name.trim()) fail("Tên tài khoản không được để trống.");
-  const exists = data.cashAccounts.some((a) => a.id === input.id);
+  const existing = data.cashAccounts.find((a) => a.id === input.id);
+  const exists = Boolean(existing);
+  if ((existing?.openingBalance ?? 0) !== input.openingBalance) assertOpen(data, data.openingDate, "Số dư đầu kỳ");
   return {
     ...data,
     cashAccounts: exists
@@ -201,11 +220,29 @@ function postOrderStock(data: ErpData, order: Order): ErpData {
   return { ...data, stockMoves: [...data.stockMoves, ...moves] };
 }
 
-function unpostOrderStock(data: ErpData, orderId: string): ErpData {
-  return {
-    ...data,
-    stockMoves: data.stockMoves.filter((m) => !(m.kind === "sale" && m.refId === orderId)),
-  };
+/**
+ * Return a cancelled order's goods to stock with new "sale_reversal" moves at
+ * the original cost, dated on the cancellation. The original "sale" moves are
+ * kept, so the stock card and the books show both the sale and its reversal.
+ */
+function reverseOrderStock(data: ErpData, order: Order, date: ISODate): ErpData {
+  const sales = data.stockMoves.filter((m) => m.kind === "sale" && m.refId === order.id);
+  let next = data;
+  const moves: StockMove[] = [];
+  for (const m of sales) {
+    next = { ...next, items: receiveInto(next, m.itemId, -m.qty, m.unitCost) };
+    moves.push({
+      id: uid("mv"),
+      date,
+      itemId: m.itemId,
+      qty: -m.qty,
+      unitCost: m.unitCost,
+      kind: "sale_reversal",
+      refId: order.id,
+      note: `Hủy ${order.code}`,
+    });
+  }
+  return { ...next, stockMoves: [...next.stockMoves, ...moves] };
 }
 
 export type OrderInput = Omit<Order, "id" | "code">;
@@ -213,6 +250,7 @@ export type OrderInput = Omit<Order, "id" | "code">;
 export function createOrder(data: ErpData, input: OrderInput): [ErpData, Order] {
   validateLines(input.lines);
   if (!data.customers.some((c) => c.id === input.customerId)) fail("Vui lòng chọn khách hàng.");
+  assertOpen(data, input.date, "Đơn hàng");
   const [code, counters] = nextCode(data, "DH");
   const order: Order = { ...input, id: uid("ord"), code };
   let next: ErpData = { ...data, counters, orders: [...data.orders, order] };
@@ -226,6 +264,10 @@ export function updateOrder(data: ErpData, id: string, patch: Partial<OrderInput
   const touchesLines = patch.lines || patch.date;
   if (touchesLines && existing.status !== "draft")
     fail("Chỉ sửa được sản phẩm/ngày khi đơn ở trạng thái Nháp.");
+  if (patch.date) assertOpen(data, patch.date, "Đơn hàng");
+  const FINANCIAL: (keyof OrderInput)[] = ["lines", "date", "discount", "shippingFee", "vatRate", "customerId"];
+  const touchesBooks = FINANCIAL.some((k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(existing[k]));
+  if (touchesBooks && isPosted(existing.status)) assertOpen(data, existing.date, "Đơn hàng");
   const updated: Order = { ...existing, ...patch };
   if (patch.lines) validateLines(updated.lines);
   const t = orderTotals(updated);
@@ -233,7 +275,12 @@ export function updateOrder(data: ErpData, id: string, patch: Partial<OrderInput
   return { ...data, orders: data.orders.map((o) => (o.id === id ? updated : o)) };
 }
 
-export function setOrderStatus(data: ErpData, id: string, status: OrderStatus): ErpData {
+/**
+ * Move an order through its lifecycle. `date` is when the change happens; it
+ * matters for cancelling a confirmed order, which is booked as a reversal on
+ * that date (defaults to the order date).
+ */
+export function setOrderStatus(data: ErpData, id: string, status: OrderStatus, date?: ISODate): ErpData {
   const order = data.orders.find((o) => o.id === id) ?? fail("Không tìm thấy đơn hàng.");
   if (order.status === status) return data;
   if (order.status === "cancelled") fail("Đơn đã hủy, không thể đổi trạng thái.");
@@ -245,11 +292,20 @@ export function setOrderStatus(data: ErpData, id: string, status: OrderStatus): 
   if (status === "cancelled" && orderPaid(data, id) > 0)
     fail("Đơn đã có phiếu thu. Hãy xóa phiếu thu (hoàn tiền) trước khi hủy đơn.");
   if (status === "draft" && wasPosted) fail("Không thể đưa đơn đã xác nhận về Nháp.");
-  if (!wasPosted && willPost) next = postOrderStock(next, { ...order, status });
-  if (wasPosted && !willPost) next = unpostOrderStock(next, id);
+  let cancelledAt: ISODate | undefined;
+  if (!wasPosted && willPost) {
+    assertOpen(data, order.date, "Đơn hàng");
+    next = postOrderStock(next, { ...order, status });
+  }
+  if (wasPosted && !willPost) {
+    cancelledAt = date ?? order.date;
+    if (cancelledAt < order.date) fail("Ngày hủy không được trước ngày đơn hàng.");
+    assertOpen(data, cancelledAt, "Ngày hủy đơn");
+    next = reverseOrderStock(next, order, cancelledAt);
+  }
   return {
     ...next,
-    orders: next.orders.map((o) => (o.id === id ? { ...o, status } : o)),
+    orders: next.orders.map((o) => (o.id === id ? { ...o, status, ...(cancelledAt ? { cancelledAt } : {}) } : o)),
   };
 }
 
@@ -298,6 +354,7 @@ export function createPurchase(
 export function receivePurchase(data: ErpData, id: string, date: ISODate): ErpData {
   const p = data.purchases.find((x) => x.id === id) ?? fail("Không tìm thấy phiếu nhập.");
   if (p.status !== "ordered") fail("Phiếu này đã nhập kho hoặc đã hủy.");
+  assertOpen(data, date, "Ngày nhập kho");
   let next = data;
   const moves: StockMove[] = [];
   for (const l of p.lines) {
@@ -343,6 +400,7 @@ export function createProduction(
   if (out.kind !== "finished") fail("Chỉ sản xuất được thành phẩm.");
   if (!out.bom || out.bom.length === 0) fail(`"${out.name}" chưa có định mức nguyên vật liệu (BOM).`);
   if (!(input.qty > 0)) fail("Số lượng sản xuất phải lớn hơn 0.");
+  assertOpen(data, input.date, "Lệnh sản xuất");
   const inputs = out.bom.map((b) => ({ itemId: b.itemId, qty: Math.round(b.qty * input.qty * 1000) / 1000 }));
   assertStock(data, new Map(inputs.map((i) => [i.itemId, i.qty])));
   const [code, counters] = nextCode(data, "SX");
@@ -395,6 +453,7 @@ export function createAdjustment(
 ): ErpData {
   if (!input.qty) fail("Số lượng điều chỉnh phải khác 0.");
   if (!input.reason.trim()) fail("Vui lòng nhập lý do điều chỉnh.");
+  assertOpen(data, input.date, "Phiếu điều chỉnh");
   const item = getItem(data, input.itemId);
   if (input.qty < 0) assertStock(data, new Map([[item.id, -input.qty]]));
   const [code, counters] = nextCode(data, "DC");
@@ -429,6 +488,7 @@ export interface VoucherInput {
 export function createVoucher(data: ErpData, input: VoucherInput): [ErpData, CashVoucher] {
   if (!(input.amount > 0)) fail("Số tiền phải lớn hơn 0.");
   if (!data.cashAccounts.some((a) => a.id === input.accountId)) fail("Vui lòng chọn tài khoản tiền.");
+  assertOpen(data, input.date, "Phiếu thu/chi");
   if (input.refType === "order") {
     const order = data.orders.find((o) => o.id === input.refId) ?? fail("Không tìm thấy đơn hàng.");
     if (!isPosted(order.status)) fail("Chỉ thu tiền cho đơn đã xác nhận.");
@@ -473,12 +533,81 @@ export function createTransfer(
   };
 }
 
-export function deleteVoucher(data: ErpData, id: string): ErpData {
-  const v = data.vouchers.find((x) => x.id === id) ?? fail("Không tìm thấy phiếu.");
-  const ids = v.transferId
-    ? new Set(data.vouchers.filter((x) => x.transferId === v.transferId).map((x) => x.id))
-    : new Set([id]);
-  return { ...data, vouchers: data.vouchers.filter((x) => !ids.has(x.id)) };
+/**
+ * Cancel a voucher without deleting it: a reversing voucher (opposite
+ * direction, same account, category and reference) is booked on `date`, and
+ * the original is marked as voided. Cash balances, receivables/payables and
+ * the ledger net to zero, and the audit trail keeps both documents. Both
+ * halves of an internal transfer are reversed together.
+ */
+export function voidVoucher(
+  data: ErpData,
+  input: { id: string; date: ISODate; reason: string }
+): [ErpData, CashVoucher[]] {
+  const v = data.vouchers.find((x) => x.id === input.id) ?? fail("Không tìm thấy phiếu.");
+  if (v.reversalOf) fail("Đây là phiếu đảo của một phiếu đã hủy, không hủy được.");
+  if (v.voidedBy) fail(`Phiếu ${v.code} đã được hủy trước đó.`);
+  const reason = input.reason.trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy phiếu.");
+  if (input.date < v.date) fail("Ngày hủy không được trước ngày lập phiếu.");
+  assertOpen(data, input.date, "Ngày hủy phiếu");
+
+  const originals = v.transferId ? data.vouchers.filter((x) => x.transferId === v.transferId) : [v];
+  if (originals.some((o) => o.voidedBy)) fail("Phiếu chuyển tiền đối ứng đã được hủy trước đó.");
+  const transferId = v.transferId ? uid("tf") : undefined;
+  let counters = data.counters;
+  const reversals: CashVoucher[] = originals.map((o) => {
+    const direction = o.direction === "in" ? "out" : "in";
+    const [code, c] = nextCode({ ...data, counters }, direction === "in" ? "PT" : "PC");
+    counters = c;
+    const r: CashVoucher = {
+      id: uid("vc"),
+      code,
+      date: input.date,
+      direction,
+      accountId: o.accountId,
+      amount: o.amount,
+      category: o.category,
+      label: `Hủy phiếu ${o.code}`,
+      party: o.party,
+      note: reason,
+      reversalOf: o.id,
+    };
+    if (o.refType) {
+      r.refType = o.refType;
+      r.refId = o.refId;
+    }
+    if (transferId) r.transferId = transferId;
+    return r;
+  });
+  const byOriginal = new Map(reversals.map((r) => [r.reversalOf, r.id]));
+  return [
+    {
+      ...data,
+      counters,
+      vouchers: [
+        ...data.vouchers.map((x) => (byOriginal.has(x.id) ? { ...x, voidedBy: byOriginal.get(x.id), voidReason: reason } : x)),
+        ...reversals,
+      ],
+    },
+    reversals,
+  ];
+}
+
+/* ------------------------------------------------------------ period lock */
+
+/**
+ * Close the books up to and including `date` (null reopens everything).
+ * Only past days can be closed, so today's website orders keep flowing.
+ */
+export function setPeriodLock(data: ErpData, date: ISODate | null, today: ISODate): ErpData {
+  if (date && date >= today) fail("Chỉ khóa sổ được các ngày trước hôm nay.");
+  if (!date) {
+    const next = { ...data };
+    delete next.lockedThrough;
+    return next;
+  }
+  return { ...data, lockedThrough: date };
 }
 
 export function cashBalance(data: ErpData, accountId: string, upTo?: ISODate): number {

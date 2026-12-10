@@ -1,63 +1,68 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { revalidateTag } from "next/cache";
 import { CATALOG_TAG } from "@/lib/storefront/catalog";
-import { SESSION_COOKIE, USER_COOKIE, isValidSession } from "@/lib/erp/auth";
 import { COMMAND_TYPES, type Command } from "@/lib/erp/commands";
 import {
   dbConfigured,
   executeCommand,
+  logEvent,
+  readChanges,
   readLog,
   readSnapshotData,
   readSnapshots,
   readState,
-  readVersion,
   type ExecOutcome,
   type LogEntry,
   type SnapshotInfo,
 } from "@/lib/erp/db";
+import type { Delta } from "@/lib/erp/delta";
+import { canView, ROLES, type Role, type Section } from "@/lib/erp/permissions";
+import { actorOf, getSessionUser, type SessionUser } from "@/lib/erp/session";
+import { listUsers, saveUser, type SaveResult, type UserInfo, type UserInput } from "@/lib/erp/users";
 import type { ErpData } from "@/lib/erp/types";
 
 /**
- * Server Functions are reachable by direct POST, so every one of them
- * re-checks the session cookie before touching the database.
+ * Server Functions are reachable by direct POST, so every one of them checks
+ * the session (and the role) before touching the database. Command
+ * permissions are enforced inside executeCommand, against current data.
  */
-async function requireSession(): Promise<string> {
-  const store = await cookies();
-  if (!(await isValidSession(store.get(SESSION_COOKIE)?.value))) throw new Error("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
+async function requireUser(section?: Section): Promise<SessionUser> {
+  const user = await getSessionUser();
+  if (!user) throw new Error("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
   if (!dbConfigured()) throw new Error("Máy chủ chưa cấu hình DATABASE_URL.");
-  const raw = store.get(USER_COOKIE)?.value;
-  let name = "";
-  try {
-    name = raw ? decodeURIComponent(raw) : "";
-  } catch {
-    name = "";
-  }
-  return name || "Quản trị";
+  if (section && !canView(user.role, section)) throw new Error("Bạn không có quyền truy cập mục này.");
+  return user;
+}
+
+async function requireAdmin(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (user.role !== "admin") throw new Error("Chỉ Quản trị được thực hiện thao tác này.");
+  return user;
 }
 
 export async function loadErp(): Promise<{ version: number; data: ErpData }> {
-  await requireSession();
+  await requireUser();
   const { version, data } = await readState();
   return { version, data };
 }
 
-export async function erpVersion(): Promise<number> {
-  await requireSession();
-  return (await readVersion()).version;
+/** Changes since the version the browser holds; null when it is up to date. */
+export async function erpChanges(since: number): Promise<{ version: number; delta: Delta } | null> {
+  await requireUser();
+  return readChanges(Number(since) || 0);
 }
 
 export async function runCommand(cmd: Command): Promise<ExecOutcome> {
-  let actor: string;
+  let user: SessionUser;
   try {
-    actor = await requireSession();
+    user = await requireUser();
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
   if (!cmd || typeof cmd !== "object" || !COMMAND_TYPES.has(cmd.type)) return { ok: false, error: "Thao tác không hợp lệ." };
   try {
-    const result = await executeCommand(cmd, actor);
+    const result = await executeCommand(cmd, actorOf(user));
     // Prices, stock and store settings feed the website: refresh its cached catalog.
     if (result.ok) revalidateTag(CATALOG_TAG, "max");
     return result;
@@ -68,20 +73,54 @@ export async function runCommand(cmd: Command): Promise<ExecOutcome> {
 }
 
 export async function activityLog(): Promise<LogEntry[]> {
-  await requireSession();
+  await requireUser("settings");
   return readLog(200);
 }
 
 export async function snapshots(): Promise<SnapshotInfo[]> {
-  await requireSession();
+  await requireAdmin();
   return readSnapshots();
 }
 
 export async function restoreSnapshot(id: string): Promise<ExecOutcome> {
-  const actor = await requireSession();
+  const user = await requireAdmin();
   const data = await readSnapshotData(String(id));
   if (!data) return { ok: false, error: "Không tìm thấy bản lưu." };
-  const result = await executeCommand({ type: "import", data }, actor);
+  const result = await executeCommand({ type: "import", data }, actorOf(user));
   if (result.ok) revalidateTag(CATALOG_TAG, "max");
+  return result;
+}
+
+/* ------------------------------------------------------------------ users */
+
+export async function usersList(): Promise<UserInfo[]> {
+  await requireAdmin();
+  return listUsers();
+}
+
+export async function userSave(input: UserInput): Promise<SaveResult> {
+  let admin: SessionUser;
+  try {
+    admin = await requireAdmin();
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  const result = await saveUser(
+    {
+      id: input.id ? String(input.id) : undefined,
+      email: String(input.email ?? ""),
+      name: String(input.name ?? ""),
+      role: input.role as Role,
+      active: Boolean(input.active),
+      password: input.password ? String(input.password) : undefined,
+    },
+    admin.legacy ? null : admin.id
+  );
+  if (result.ok) {
+    const u = result.user;
+    const what = input.id ? "Sửa" : "Tạo";
+    const extra = [input.password && input.id ? "đặt lại mật khẩu" : "", u.active ? "" : "khóa tài khoản"].filter(Boolean).join(", ");
+    await logEvent(actorOf(admin), "user", `${what} tài khoản ${u.email} · ${ROLES[u.role].label}${extra ? ` (${extra})` : ""}`);
+  }
   return result;
 }

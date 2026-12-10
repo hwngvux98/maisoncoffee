@@ -52,6 +52,7 @@ export const MOVE_KINDS: Record<StockMoveKind, string> = {
   production_in: "Nhập thành phẩm",
   production_out: "Xuất NVL sản xuất",
   adjust: "Điều chỉnh",
+  sale_reversal: "Hoàn kho (hủy đơn)",
 };
 
 export const VOUCHER_CATEGORIES: Record<VoucherCategory, string> = {

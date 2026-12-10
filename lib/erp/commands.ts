@@ -13,7 +13,8 @@ import {
   createTransfer,
   createVoucher,
   deleteOrder,
-  deleteVoucher,
+  voidVoucher,
+  setPeriodLock,
   orderTotals,
   receivePurchase,
   setOrderStatus,
@@ -56,7 +57,8 @@ export type Command =
   | { type: "placeWebOrder"; input: WebOrderInput }
   | { type: "createOrder"; input: OrderInput; payAccountId?: string }
   | { type: "updateOrder"; id: string; patch: Partial<OrderInput> }
-  | { type: "setOrderStatus"; id: string; status: OrderStatus }
+  /** `date`: when the change happens (the reversal date when cancelling a confirmed order). */
+  | { type: "setOrderStatus"; id: string; status: OrderStatus; date?: ISODate }
   | { type: "deleteOrder"; id: string }
   | { type: "createPurchase"; input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }; receive: boolean }
   | { type: "receivePurchase"; id: string; date: ISODate }
@@ -65,7 +67,8 @@ export type Command =
   | { type: "createAdjustment"; input: { date: ISODate; itemId: string; qty: number; reason: string } }
   | { type: "createVoucher"; input: VoucherInput }
   | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
-  | { type: "deleteVoucher"; id: string }
+  | { type: "voidVoucher"; id: string; date: ISODate; reason: string }
+  | { type: "setPeriodLock"; date: ISODate | null; today: ISODate }
   | { type: "reset"; kind: "demo" | "blank"; today: ISODate }
   | { type: "import"; data: ErpData };
 
@@ -75,7 +78,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createOrder", "updateOrder", "setOrderStatus", "deleteOrder",
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createAdjustment",
-  "createVoucher", "createTransfer", "deleteVoucher",
+  "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
   "reset", "import",
 ]);
 
@@ -136,7 +139,7 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
     case "updateOrder":
       return { data: updateOrder(data, cmd.id, cmd.patch), createdId: cmd.id, summary: `Sửa đơn ${code(data.orders, cmd.id)}` };
     case "setOrderStatus":
-      return { data: setOrderStatus(data, cmd.id, cmd.status), summary: `Đơn ${code(data.orders, cmd.id)} → ${ORDER_STATUS[cmd.status]?.label ?? cmd.status}` };
+      return { data: setOrderStatus(data, cmd.id, cmd.status, cmd.date), summary: `Đơn ${code(data.orders, cmd.id)} → ${ORDER_STATUS[cmd.status]?.label ?? cmd.status}` };
     case "deleteOrder":
       return { data: deleteOrder(data, cmd.id), summary: `Xóa đơn nháp ${code(data.orders, cmd.id)}` };
     case "createPurchase": {
@@ -167,8 +170,19 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
     }
     case "createTransfer":
       return { data: createTransfer(data, cmd.input), summary: `Chuyển tiền nội bộ ${cmd.input.amount.toLocaleString("vi-VN")}đ` };
-    case "deleteVoucher":
-      return { data: deleteVoucher(data, cmd.id), summary: `Xóa phiếu ${code(data.vouchers, cmd.id)}` };
+    case "voidVoucher": {
+      const [next, reversals] = voidVoucher(data, { id: cmd.id, date: cmd.date, reason: cmd.reason });
+      return {
+        data: next,
+        createdId: reversals[0]?.id,
+        summary: `Hủy phiếu ${code(data.vouchers, cmd.id)} bằng phiếu đảo ${reversals.map((r) => r.code).join(", ")} · ${cmd.reason.trim()}`,
+      };
+    }
+    case "setPeriodLock":
+      return {
+        data: setPeriodLock(data, cmd.date, cmd.today),
+        summary: cmd.date ? `Khóa sổ đến hết ngày ${cmd.date.split("-").reverse().join("/")}` : "Mở khóa sổ toàn bộ",
+      };
     case "reset":
       return {
         data: cmd.kind === "demo" ? seedData(cmd.today) : blankData(cmd.today),

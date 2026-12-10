@@ -1,18 +1,29 @@
 # Hướng dẫn sử dụng Maison ERP cho người dùng mới
 
-> Áp dụng cho phiên bản ERP hiện tại tại `/admin` (12/2026). Các mục đánh dấu **[Sắp có]** là tính năng trong lộ trình (`docs/de-xuat-phat-trien-erp.md`), chưa dùng được.
+> Áp dụng cho ERP tại `/admin` từ giai đoạn 0 (12/2026: tài khoản riêng, phân quyền, hủy phiếu bằng phiếu đảo, khóa sổ). Các mục đánh dấu **[Sắp có]** là tính năng trong lộ trình (`docs/de-xuat-phat-trien-erp.md`), chưa dùng được.
 
 ## 0. Chung cho mọi người
 
-**Đăng nhập:** vào `https://maisoncoffeevn.com/admin` → nhập **tên của bạn** (ghi đúng họ tên, vì tên này được ghi vào nhật ký thao tác) và mật khẩu chung do quản lý cấp. Phiên đăng nhập kéo dài 7 ngày.
+**Đăng nhập:** vào `https://maisoncoffeevn.com/admin` → nhập **email và mật khẩu của riêng bạn** (Quản trị cấp). Phiên đăng nhập kéo dài 7 ngày. Lần đầu đăng nhập, vào **Tài khoản của tôi** (tên bạn ở góc dưới menu) để **đổi mật khẩu**. Quên mật khẩu → nhờ Quản trị đặt lại. Nhập sai 5 lần → tài khoản tạm khóa 15 phút.
 
-**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho & sản xuất · Mua hàng · Tài chính · Kế toán · Cài đặt.
+**Mỗi người chỉ thấy phần việc của vai trò mình:**
+
+| Vai trò | Menu thấy được | Được làm |
+| --- | --- | --- |
+| Quản trị | Tất cả | Mọi thao tác; người dùng; danh mục & giá bán; cài đặt website; sao lưu/khôi phục; mở lại kỳ đã khóa |
+| Sale | Tổng quan (không có lãi/tiền), Đơn hàng, Khách hàng, Kho (xem) | Khách hàng; tạo/sửa/xác nhận/giao/hủy đơn; thu tiền đơn hàng |
+| Kế toán | Tất cả trừ quản lý người dùng & sao lưu | Phiếu thu/chi, chuyển tiền, **hủy phiếu**, mua hàng & trả NCC, sổ sách, **khóa sổ** |
+| Kho & Sản xuất / QC | Tổng quan (không có lãi/tiền), Đơn hàng, Kho, Mua hàng | Nhập kho phiếu mua, lệnh sản xuất, kiểm kê/điều chỉnh, chuyển đơn sang Đang giao/Hoàn thành |
+
+Mọi thao tác được ghi vào **Nhật ký thao tác** kèm đúng tên tài khoản và vai trò của người làm.
+
+**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho & sản xuất · Mua hàng · Tài chính · Kế toán · Cài đặt (tùy vai trò).
 
 **Quy tắc vàng:**
 1. Góc trên hiển thị "Dữ liệu dùng chung · đã đồng bộ" — nếu không thấy, **đừng nhập liệu**, báo quản lý.
 2. Thay đổi của người khác tự cập nhật sau khoảng 15 giây (hoặc khi bạn quay lại tab).
 3. Khi nút đang "Đang lưu…", đợi xong rồi mới thao tác tiếp.
-4. Không dùng *Cài đặt → Nạp dữ liệu mẫu / Khởi tạo trống / Khôi phục* — chỉ quản lý được làm.
+4. Không chia sẻ mật khẩu cho người khác. Nhân viên nghỉ việc → Quản trị **khóa tài khoản** (không xóa, để giữ lịch sử).
 5. Ghi rõ **Ghi chú / Lý do** cho mọi điều chỉnh: đó là dấu vết duy nhất khi kiểm tra lại.
 
 ---
@@ -43,9 +54,11 @@
 - Khách hủy → đổi trạng thái **Hủy** (đơn nháp có thể *Xóa*).
 
 ### 1.4 Vòng đời đơn
-`Nháp → Đã xác nhận (trừ kho) → Đang giao → Hoàn thành`; có thể **Hủy** từ bất kỳ bước nào trước Hoàn thành (hàng được hoàn kho).
+`Nháp → Đã xác nhận (trừ kho) → Đang giao → Hoàn thành`; có thể **Hủy** từ bất kỳ bước nào trước Hoàn thành.
+- Hủy đơn đã xác nhận: hàng được **hoàn kho bằng dòng "Hoàn kho (hủy đơn)"** vào ngày hủy, doanh thu được ghi giảm vào ngày hủy; dòng xuất bán ban đầu vẫn giữ nguyên để tra cứu.
 - Không đưa được đơn đã xác nhận về Nháp.
-- Đơn đã có phiếu thu thì không hủy được — nhờ Kế toán xử lý hoàn tiền trước.
+- Đơn đã có phiếu thu thì không hủy được — nhờ Kế toán **hủy phiếu thu** (hoàn tiền) trước.
+- Đơn thuộc kỳ đã khóa sổ: không sửa được số tiền/chiết khấu/phí ship (chỉ sửa ghi chú).
 - Chỉ sửa sản phẩm/ngày khi đơn còn Nháp.
 
 ### 1.5 Khách hàng & công nợ
@@ -53,9 +66,9 @@
 - Hạn thanh toán mặc định: lẻ 7 ngày · quán 15 ngày · sỉ/đại lý 30 ngày. Xem nợ quá hạn ở **Tài chính → Phải thu khách hàng** và nhắc khách.
 
 ### 1.6 Không được làm
-Sửa giá vốn, sửa mặt hàng, lập phiếu chi, điều chỉnh kho, thao tác trong Cài đặt.
+Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiếu, điều chỉnh kho, xem Tài chính/Kế toán/Cài đặt.
 
-**[Sắp có]**: báo giá PDF, bảng giá theo nhóm khách, tạo vận đơn GHN/GHTK, đơn Shopee tự đồng bộ, tài khoản riêng cho từng Sale.
+**[Sắp có]**: báo giá PDF, bảng giá theo nhóm khách, tạo vận đơn GHN/GHTK, đơn Shopee tự đồng bộ.
 
 ---
 
@@ -80,10 +93,15 @@ Sửa giá vốn, sửa mặt hàng, lập phiếu chi, điều chỉnh kho, tha
 
 ### 2.4 Lưu ý quan trọng
 - Sổ cái **tự sinh** từ đơn hàng, phiếu mua, lệnh sản xuất, điều chỉnh kho và phiếu thu/chi — không có màn hình nhập bút toán tay. Sai sổ ⇒ sửa ở chứng từ gốc.
-- **Xóa phiếu là xóa hẳn**, không có phiếu đảo. Chỉ xóa khi lập nhầm trong ngày; mọi trường hợp khác dùng phiếu ngược chiều có ghi chú. **Hiện chưa có khoá sổ** — không sửa chứng từ của tháng đã báo cáo.
-- Hoàn tiền cho khách: xóa phiếu thu (hoặc lập phiếu chi hoàn tiền) rồi mới để Sale hủy đơn.
+- **Phiếu không bị xóa.** Lập sai → bấm nút **Hủy phiếu** (biểu tượng mũi tên quay lại) ở Tài chính → Sổ quỹ hoặc trong đơn hàng, chọn **ngày hủy** và nhập **lý do**. Hệ thống lập **phiếu đảo** ngược chiều cùng số tiền (VD hủy PT0012 → tạo PC0045 "Hủy phiếu PT0012"); phiếu gốc hiện gạch ngang với nhãn *Đã hủy*. Sổ quỹ, công nợ và sổ cái trở về như trước. Hủy một phiếu chuyển tiền sẽ đảo cả hai phiếu.
+- Hoàn tiền cho khách: hủy phiếu thu của đơn, rồi để Sale hủy đơn.
 
-**[Sắp có]**: khoá sổ tháng, phiếu đảo, đối soát ngân hàng tự động, đối soát Shopee theo escrow, hoá đơn điện tử, khấu hao TSCĐ, lương, thuế GTGT đầu vào (133).
+### 2.5 Khóa sổ (cuối tháng)
+1. Sau khi đối chiếu xong tháng (mục 2.3): **Cài đặt → Khóa sổ kế toán** → chọn ngày cuối tháng → **Khóa sổ**.
+2. Từ đó không ai tạo, sửa hay hủy được chứng từ có ngày ≤ ngày khóa (kể cả Quản trị, trừ khi mở khóa). Sai sót phát hiện sau → điều chỉnh bằng chứng từ trong kỳ đang mở (VD hủy phiếu với ngày hủy là hôm nay).
+3. Kế toán chỉ được **khóa thêm**; muốn **mở lại** kỳ đã khóa phải nhờ Quản trị (và ghi rõ lý do).
+
+**[Sắp có]**: đối soát ngân hàng tự động, đối soát Shopee theo escrow, hoá đơn điện tử, khấu hao TSCĐ, lương, thuế GTGT đầu vào (133).
 
 ---
 
@@ -122,8 +140,14 @@ Mỗi thành phẩm có định mức trong *sửa mặt hàng*. VD dữ liệu 
 
 ---
 
-## 4. Checklist ngày đầu cho người mới
-- [ ] Đăng nhập bằng đúng họ tên.
+## 4. Quản trị: thiết lập lần đầu và quản lý người dùng
+1. Lần đầu (chưa có tài khoản nào): đăng nhập bằng **mật khẩu quản trị chung** (`ADMIN_PASSWORD`) → **Cài đặt → Người dùng & phân quyền → Thêm người dùng** → tạo tài khoản **Quản trị cho chính mình**.
+2. Ngay sau đó mật khẩu chung **ngừng hoạt động**, bạn được chuyển sang trang đăng nhập → đăng nhập bằng email vừa tạo → tạo tài khoản cho từng nhân viên (họ tên, email, vai trò, mật khẩu ban đầu). Gửi mật khẩu ban đầu qua kênh riêng (Zalo cá nhân, gặp trực tiếp), yêu cầu nhân viên đổi ngay.
+3. Nhân viên nghỉ → bỏ chọn *Đang hoạt động* (khóa tài khoản, đăng xuất ngay trên mọi thiết bị). Đổi vai trò hoặc đặt lại mật khẩu cũng đăng xuất người đó.
+4. Hệ thống luôn giữ ít nhất **một Quản trị** đang hoạt động. Nếu Quản trị duy nhất quên mật khẩu: đặt biến môi trường `ADMIN_RECOVERY=1` trên Vercel, deploy lại, đăng nhập bằng mật khẩu chung, đặt lại mật khẩu, rồi **xóa** `ADMIN_RECOVERY`.
+
+## 5. Checklist ngày đầu cho người mới
+- [ ] Đăng nhập bằng email được cấp và **đổi mật khẩu** (Tài khoản của tôi).
 - [ ] Đọc mục của vai trò mình trong tài liệu này.
 - [ ] Xem *Tổng quan* và giải thích được 3 chỉ số chính cho quản lý.
 - [ ] Thực hành trên **bản demo cục bộ** (quản lý chạy ERP không có `DATABASE_URL`, dữ liệu mẫu tự nạp và không ảnh hưởng dữ liệu thật): Sale tạo–xác nhận–hoàn thành 1 đơn; Kế toán lập 1 phiếu thu + 1 phiếu chi; QC/Kho tạo 1 phiếu mua → nhập kho → 1 lệnh sản xuất.

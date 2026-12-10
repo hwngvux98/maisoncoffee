@@ -40,7 +40,9 @@ export type StockMoveKind =
   | "sale"
   | "production_in"
   | "production_out"
-  | "adjust";
+  | "adjust"
+  /** Stock returned when a confirmed order is cancelled (the original "sale" move is kept). */
+  | "sale_reversal";
 
 export interface StockMove {
   id: string;
@@ -96,6 +98,8 @@ export interface Order {
   vatRate: number; // e.g. 0, 0.08, 0.1
   status: OrderStatus;
   note: string;
+  /** Date a confirmed order was cancelled; its sale is reversed in the books on this date. */
+  cancelledAt?: ISODate;
 }
 
 export interface Supplier {
@@ -184,6 +188,11 @@ export interface CashVoucher {
   transferId?: string;
   party: string;
   note: string;
+  /** Set on a reversing voucher: the voucher it cancels. */
+  reversalOf?: string;
+  /** Set on a cancelled (voided) voucher: the reversing voucher, and why. */
+  voidedBy?: string;
+  voidReason?: string;
 }
 
 export interface CompanyInfo {
@@ -216,6 +225,12 @@ export interface ErpData {
   store?: StoreSettings;
   /** Date of opening balances (cash accounts + "opening" stock moves). */
   openingDate: ISODate;
+  /**
+   * Books are closed up to and including this date: no document dated on or
+   * before it can be created, changed or cancelled. Corrections go into an
+   * open period instead (reversing entries).
+   */
+  lockedThrough?: ISODate;
   items: Item[];
   stockMoves: StockMove[];
   customers: Customer[];

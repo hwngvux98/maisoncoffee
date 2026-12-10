@@ -103,7 +103,13 @@ export function buildJournal(data: ErpData): JournalEntry[] {
 
   const customerName = new Map(data.customers.map((c) => [c.id, c.name]));
   for (const o of data.orders) {
-    if (!isPosted(o.status)) continue;
+    // A cancelled order that had been confirmed keeps its sale (on the order
+    // date) and gets a reversal on the cancellation date, so closed periods
+    // never change. Orders cancelled before this rule existed have no sale
+    // moves left and are skipped, as before.
+    const moves = movesByRef.get(o.id) ?? [];
+    const reversed = o.status === "cancelled" && moves.some((m) => m.kind === "sale");
+    if (!isPosted(o.status) && !reversed) continue;
     const t = orderTotals(o);
     push({
       id: `${o.id}-rev`,
@@ -125,6 +131,30 @@ export function buildJournal(data: ErpData): JournalEntry[] {
       total += Math.round(v);
     }
     push({ id: `${o.id}-cogs`, date: o.date, ref: o.code, description: "Giá vốn hàng bán", lines: [dr("632", total), ...lines] });
+
+    if (reversed) {
+      const at = o.cancelledAt ?? o.date;
+      push({
+        id: `${o.id}-rev-x`,
+        date: at,
+        ref: o.code,
+        description: `Hủy đơn — ${customerName.get(o.customerId) ?? ""}`,
+        lines: [dr("511", t.revenue), dr("3331", t.vat), cr("131", t.total)],
+      });
+      const back = new Map<string, number>();
+      for (const m of moves) {
+        if (m.kind !== "sale_reversal") continue;
+        const acc = inventoryAccount(itemKind.get(m.itemId) ?? "finished");
+        back.set(acc, (back.get(acc) ?? 0) + m.qty * m.unitCost);
+      }
+      let backTotal = 0;
+      const backLines: JournalLine[] = [];
+      for (const [acc, v] of back) {
+        backLines.push(dr(acc, Math.round(v)));
+        backTotal += Math.round(v);
+      }
+      push({ id: `${o.id}-cogs-x`, date: at, ref: o.code, description: "Hoàn kho do hủy đơn", lines: [...backLines, cr("632", backTotal)] });
+    }
   }
 
   const supplierName = new Map(data.suppliers.map((s) => [s.id, s.name]));
