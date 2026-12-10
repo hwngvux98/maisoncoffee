@@ -69,9 +69,11 @@ const TABLES: Record<Collection, { table: string; columns: Record<string, string
   adjustments: { table: "erp_adjustments", columns: { code: "code", date: "date", item_id: "itemId" } },
   cashAccounts: { table: "erp_cash_accounts", columns: { name: "name", kind: "kind" } },
   vouchers: { table: "erp_vouchers", columns: { code: "code", date: "date", account_id: "accountId", category: "category", ref_id: "refId" } },
+  lots: { table: "erp_lots", columns: { code: "code", date: "date", item_id: "itemId", qc_status: "qcStatus", expiry: "expiry" } },
+  qcChecks: { table: "erp_qc_checks", columns: { code: "code", date: "date", lot_id: "lotId", result: "result" } },
 };
 
-const INDEXED = new Set(["date", "item_id", "ref_id", "customer_id", "status", "code", "phone", "account_id", "supplier_id"]);
+const INDEXED = new Set(["date", "item_id", "ref_id", "customer_id", "status", "code", "phone", "account_id", "supplier_id", "lot_id", "qc_status"]);
 
 function collectionDDL(c: Collection): string {
   const { table, columns } = TABLES[c];
@@ -104,6 +106,11 @@ interface Migration {
   id: string;
   run: (tx: Tx) => Promise<void>;
 }
+
+/** Collections that existed when migration 002 ran; later ones get their own migration. */
+const V2_COLLECTIONS: Collection[] = [
+  "items", "stockMoves", "customers", "orders", "suppliers", "purchases", "production", "adjustments", "cashAccounts", "vouchers",
+];
 
 const MIGRATIONS: Migration[] = [
   {
@@ -150,7 +157,7 @@ create table if not exists erp_meta (
   updated_at    timestamptz not null default now(),
   updated_by    text        not null default ''
 );
-${COLLECTIONS.map(collectionDDL).join("\n")}
+${V2_COLLECTIONS.map(collectionDDL).join("\n")}
 alter table erp_log add column if not exists user_id text;
 alter table erp_log add column if not exists role text;
 alter table erp_log add column if not exists payload jsonb;`);
@@ -158,7 +165,7 @@ alter table erp_log add column if not exists payload jsonb;`);
       const data = legacy ? withCollections(legacy.data) : blankData(today());
       const version = legacy?.version ?? 0;
       let rows = 0;
-      for (const c of COLLECTIONS) {
+      for (const c of V2_COLLECTIONS) {
         const list = data[c] as unknown as ErpRecord[];
         rows += list.length;
         await writeRows(tx, c, list, version);
@@ -193,6 +200,20 @@ create table if not exists erp_sessions (
   expires_at timestamptz not null
 );
 create index if not exists erp_sessions_user_idx on erp_sessions (user_id);`);
+    },
+  },
+  {
+    // Phase 1: lots (lô hàng) and QC inspections.
+    id: "004_lots_qc",
+    run: async (tx) => {
+      await tx.unsafe(`${collectionDDL("lots")}\n${collectionDDL("qcChecks")}`);
+      // A single-document database migrated in this same run may already hold them.
+      const [legacy] = await tx<{ version: number; data: Partial<ErpData> }[]>`
+        select version, data from erp_state where id = 1 and exists (select 1 from erp_meta where version = erp_state.version)`;
+      for (const c of ["lots", "qcChecks"] as const) {
+        const list = legacy?.data[c];
+        if (Array.isArray(list) && list.length) await writeRows(tx, c, list as unknown as ErpRecord[], legacy.version);
+      }
     },
   },
 ];

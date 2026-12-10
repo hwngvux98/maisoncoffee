@@ -23,7 +23,7 @@ export const ROLES: Record<Role, { label: string; description: string }> = {
   },
   production: {
     label: "Kho & Sản xuất / QC",
-    description: "Nhập kho mua hàng, lệnh sản xuất, kiểm kê/điều chỉnh, cập nhật trạng thái giao hàng.",
+    description: "Mẻ rang, đóng gói, phiếu QC & lô hàng, nhập kho mua hàng, kiểm kê/điều chỉnh, cập nhật trạng thái giao hàng.",
   },
 };
 
@@ -38,6 +38,7 @@ export type Section =
   | "orders"
   | "customers"
   | "inventory"
+  | "production"
   | "purchases"
   | "finance"
   | "accounting"
@@ -51,6 +52,7 @@ const SECTIONS: Record<Section, Role[]> = {
   orders: ALL,
   customers: ["admin", "accountant", "sales"],
   inventory: ALL,
+  production: ["admin", "accountant", "production"],
   purchases: ["admin", "accountant", "production"],
   finance: ["admin", "accountant"],
   accounting: ["admin", "accountant"],
@@ -78,6 +80,8 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   receivePurchase: ["admin", "accountant", "production"],
   cancelPurchase: ["admin", "accountant", "production"],
   createProduction: ["admin", "production"],
+  createRoast: ["admin", "production"],
+  recordQc: ["admin", "production"],
   createAdjustment: ["admin", "production"],
   createVoucher: ["admin", "accountant", "sales"],
   createTransfer: ["admin", "accountant"],

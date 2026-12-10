@@ -253,7 +253,7 @@ Tính năng:
 | Giai đoạn | Thời lượng ước tính* | Nội dung | Kết quả nghiệm thu |
 | --- | --- | --- | --- |
 | **0. Nền tảng** ✅ *đã làm (12/2026)* | — | Test cho `ops`/`ledger`; chuyển sang lưu theo bảng + migration dữ liệu tự động; người dùng & phân quyền; hủy-đảo thay xoá; khoá sổ; audit log; CI | Số dư cũ = số dư mới; mỗi nhân viên một tài khoản; CI chạy test — xem mục 10 |
-| **1. Sản xuất & QC** | 3–4 tuần | Lô/HSD, tách Rang–Đóng gói, mẻ rang & hao hụt thực, phiếu QC, tem QR, truy xuất | Truy được 1 gói bất kỳ về lô nhân xanh; lô chưa Đạt không bán được |
+| **1. Sản xuất & QC** ✅ *đã làm (12/2026)* | — | Lô/HSD, tách Rang–Đóng gói, mẻ rang & hao hụt thực, phiếu QC, tem QR, truy xuất | Truy được 1 gói bất kỳ về lô nhân xanh; lô chưa Đạt không bán được — xem mục 11 |
 | **2. Bán hàng & CRM** | 3 tuần | Biến thể SKU, bảng giá, báo giá, trả hàng, hạn mức công nợ, vận chuyển GHN/GHTK, VietQR + webhook ngân hàng | Sale chạy trọn vòng đơn B2B trên ERP |
 | **3. Shopee** | 3–4 tuần (+ thời gian Shopee duyệt app) | Kết nối shop, ghép SKU, đẩy tồn, kéo đơn, giao hàng, escrow & đối soát | Đơn Shopee tự vào ERP < 10 phút; tồn 2 bên khớp |
 | **4. Kế toán đầy đủ** | 3 tuần | TK 133/154/211/214/242/334/338/5212, khấu hao, lương, hoá đơn điện tử, bảng kê thuế | Lập BCTC tháng không cần Excel ngoài |
@@ -289,3 +289,46 @@ Tính năng:
 **Còn lại / giới hạn đã biết:**
 - Trình duyệt vẫn tải **toàn bộ** dữ liệu ở lần mở đầu tiên (sau đó chỉ tải phần thay đổi), và mọi vai trò đều nhận dữ liệu thô (giao diện ẩn theo quyền, máy chủ chặn mọi thao tác ghi trái quyền). Phân trang phía máy chủ + lọc dữ liệu theo vai trò nên làm cùng giai đoạn 2–3, trước khi lượng đơn Shopee lớn.
 - Bảng `erp_state` cũ có thể xóa sau khi đã chạy ổn định vài tuần.
+
+---
+
+## 11. Giai đoạn 1 đã triển khai (12/2026)
+
+- **Lô hàng (lô) & hạn dùng.**
+  - Mỗi mặt hàng có thể bật *Quản lý theo lô*, *Lô mới phải Đạt QC* và *Hạn dùng (ngày)*.
+  - Nhập mua, mẻ rang, đóng gói và kiểm kê thừa đều tạo lô (mã `LOyymmdd-nnnn`) có nguồn, NCC, lô cha và hạn dùng.
+  - Mọi dòng nhập/xuất kho ghi lô. Xuất kho lấy lô hết hạn trước (**FEFO**) hoặc lô được chọn đích danh.
+- **Tách 2 công đoạn.**
+  - **Mẻ rang** (mã `MR…`): nhân xanh → *bán thành phẩm cà phê rang mộc*, ghi kg vào/kg ra thực tế, hao hụt %, máy, profile, người rang. Toàn bộ giá trị nhân chuyển vào cà phê rang, nên hao hụt làm tăng giá thành/kg.
+  - **Đóng gói** (mã `SX…`): cà phê rang + bao bì theo BOM → thành phẩm.
+  - Tài khoản **154** giữ giá trị cà phê rang chưa đóng gói. Bút toán: rang Nợ 154/Có 152, đóng gói Nợ 155/Có 154, 152.
+- **Phiếu QC** cho 3 công đoạn, với chỉ tiêu và chuẩn mặc định (ngoài chuẩn thì báo đỏ):
+  - *Nhân xanh*: độ ẩm 10–12%, lỗi/300g ≤ 5, cỡ sàng, mùi.
+  - *Sau rang*: Agtron, cupping SCA ≥ 80, hạt non, hương vị.
+  - *Đóng gói*: khối lượng, hàn kín, van, nhãn.
+
+  Kết quả **Đạt / Giữ / Loại**; Giữ và Loại bắt buộc ghi lý do.
+- **Chặn bán & dùng lô chưa Đạt.**
+  - Sản xuất, đơn hàng ERP và **đơn website** chỉ lấy hàng từ lô Đạt QC còn hạn.
+  - Số "còn hàng" trên website và ô "bán được" khi tạo đơn tính theo quy tắc này.
+- **Truy xuất.**
+  - Từ một mã lô bất kỳ: truy ngược tới lô nhân xanh + NCC + phiếu nhập, kèm QC từng bước; truy xuôi tới mọi lô làm ra từ nó và mọi đơn/khách đã mua (để thu hồi).
+  - **Nhãn lô 60 × 40 mm có QR**: quét mở thẳng trang truy xuất.
+- **Màn hình Sản xuất & QC** gồm:
+  - Ô việc cần làm: lô chờ QC, lô đang giữ, hao hụt rang 30 ngày, lô sắp hết hạn.
+  - Danh sách lô, sổ mẻ rang (CSV), lệnh đóng gói, truy xuất.
+
+  Vai trò Kho & Sản xuất/QC thao tác, Kế toán xem.
+- **Dữ liệu:** bảng mới `erp_lots`, `erp_qc_checks` (migration `004_lots_qc`, tự chạy). Dữ liệu giai đoạn 0 giữ nguyên: tồn cũ chưa có lô vẫn dùng/bán được (dùng trước). Cách chuyển sang dùng lô xem *Hướng dẫn sử dụng 3.5*.
+- **Kiểm thử:** thêm 12 test, tổng 48. Các test bao gồm:
+  - QC chặn rang/đóng gói/bán, FEFO, hết hạn, hủy đơn trả về đúng lô.
+  - Truy xuất 2 chiều, ghi sổ cân.
+  - Mọi gói bán trong dữ liệu mẫu đều truy được về nhân xanh.
+  - Migration trên PostgreSQL thật.
+
+**Còn lại / giới hạn đã biết:**
+- Chưa đính kèm **ảnh mẫu QC**. Cần chỗ lưu file (Vercel Blob), nên làm cùng giai đoạn 2.
+- Giá vốn vẫn là **bình quân gia quyền theo mặt hàng**, chưa tính giá đích danh theo lô. Lô chỉ dùng để truy xuất và kiểm soát QC/HSD, không đổi số liệu kế toán.
+- Chuẩn QC là mặc định chung. Cần anh/chị chốt ngưỡng của Maison (mục 9, câu 7) để chỉnh trong `lib/erp/labels.ts`.
+- Trang truy xuất cần đăng nhập ERP. Trang truy xuất công khai cho khách (quét QR trên bao bì xem nguồn gốc) có thể làm thêm ở giai đoạn website.
+

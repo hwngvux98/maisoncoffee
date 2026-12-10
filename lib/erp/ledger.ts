@@ -18,6 +18,7 @@ export const CHART_OF_ACCOUNTS: LedgerAccount[] = [
   { code: "112", name: "Tiền gửi ngân hàng / ví điện tử", type: "asset" },
   { code: "131", name: "Phải thu của khách hàng", type: "asset" },
   { code: "152", name: "Nguyên liệu, vật liệu", type: "asset" },
+  { code: "154", name: "Chi phí SXKD dở dang (cà phê rang chưa đóng gói)", type: "asset" },
   { code: "155", name: "Thành phẩm", type: "asset" },
   { code: "331", name: "Phải trả cho người bán", type: "liability" },
   { code: "3331", name: "Thuế GTGT phải nộp", type: "liability" },
@@ -35,7 +36,7 @@ export const ACCOUNT_NAME: Record<string, string> = Object.fromEntries(
 );
 
 export function inventoryAccount(kind: ItemKind): string {
-  return kind === "material" ? "152" : "155";
+  return kind === "material" ? "152" : kind === "semi" ? "154" : "155";
 }
 
 export function cashLedgerAccount(kind: CashAccountKind): string {
@@ -189,12 +190,13 @@ export function buildJournal(data: ErpData): JournalEntry[] {
     }
     const lines = [...consumed].map(([acc, v]) => cr(acc, Math.round(v)));
     const total = lines.reduce((s, l) => s + l.credit, 0);
+    const verb = b.stage === "roast" ? "Rang" : b.stage === "pack" ? "Đóng gói" : "Sản xuất";
     push({
       id: `${b.id}-mo`,
       date: b.date,
       ref: b.code,
-      description: `Sản xuất ${itemName.get(b.outputItemId) ?? ""}`,
-      lines: [dr("155", total), ...lines],
+      description: `${verb} ${itemName.get(b.outputItemId) ?? ""}`,
+      lines: [dr(inventoryAccount(itemKind.get(b.outputItemId) ?? "finished"), total), ...lines],
     });
   }
 

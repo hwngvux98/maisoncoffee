@@ -10,6 +10,10 @@ import {
   createOrder,
   createProduction,
   createPurchase,
+  createRoast,
+  newLot,
+  recordQc,
+  usableQty,
   createVoucher,
   onHand,
   orderTotals,
@@ -21,7 +25,7 @@ import {
   cashBalance,
 } from "./ops";
 import { addDays, addMonths, daysBetween, startOfMonth } from "./format";
-import type { Customer, CustomerType, ErpData, ISODate, Item, OrderLine, SalesChannel } from "./types";
+import type { Customer, CustomerType, ErpData, ISODate, Item, OrderLine, QcMetrics, SalesChannel } from "./types";
 
 function mulberry32(seed: number) {
   return () => {
@@ -54,6 +58,8 @@ export function emptyData(openingDate: ISODate): ErpData {
     adjustments: [],
     cashAccounts: [],
     vouchers: [],
+    lots: [],
+    qcChecks: [],
     counters: {},
   };
 }
@@ -62,8 +68,15 @@ const M = (id: string, sku: string, name: string, unit: string, avgCost: number,
   id, sku, name, kind: "material", unit, price: 0, avgCost, reorderPoint, active: true,
 });
 
+/** Lots for coffee; packaging is not lot-tracked. */
+const LOTS = { trackLots: true, requireQc: true } as const;
+
 export const BASE_ITEMS: Item[] = [
-  M("nvl-green", "NVL-NHAN", "Cà phê nhân Arabica Sơn La (honey)", "kg", 140000, 150),
+  { ...M("nvl-green", "NVL-NHAN", "Cà phê nhân Arabica Sơn La (honey)", "kg", 140000, 150), ...LOTS, shelfLifeDays: 365 },
+  {
+    id: "btp-roast", sku: "BTP-RANG", name: "Cà phê rang mộc Arabica Sơn La (chưa đóng gói)", kind: "semi", unit: "kg",
+    price: 0, avgCost: 168000, reorderPoint: 30, active: true, ...LOTS, shelfLifeDays: 60,
+  },
   M("nvl-bag250", "NVL-TUI250", "Túi van 1 chiều 250g", "cái", 3500, 200),
   M("nvl-bag500", "NVL-TUI500", "Túi van 1 chiều 500g", "cái", 4500, 100),
   M("nvl-bag1k", "NVL-TUI1K", "Túi van 1 chiều 1kg", "cái", 6000, 100),
@@ -72,28 +85,28 @@ export const BASE_ITEMS: Item[] = [
   M("nvl-box5", "NVL-HOP5", "Hộp giấy drip 5 gói", "cái", 5000, 100),
   {
     id: "tp-wb250", sku: "MS-WB250", name: "Maison Specialty · Hạt rang 250g", kind: "finished", unit: "túi",
-    price: 200000, avgCost: 0, reorderPoint: 40, productSlug: "whole-bean-250g", active: true,
-    bom: [{ itemId: "nvl-green", qty: 0.3 }, { itemId: "nvl-bag250", qty: 1 }],
+    price: 200000, avgCost: 0, reorderPoint: 40, productSlug: "whole-bean-250g", active: true, ...LOTS, shelfLifeDays: 365,
+    bom: [{ itemId: "btp-roast", qty: 0.25 }, { itemId: "nvl-bag250", qty: 1 }],
   },
   {
     id: "tp-wb500", sku: "MS-WB500", name: "Maison Specialty · Hạt rang 500g", kind: "finished", unit: "túi",
-    price: 370000, avgCost: 0, reorderPoint: 20, productSlug: "whole-bean-500g", active: true,
-    bom: [{ itemId: "nvl-green", qty: 0.6 }, { itemId: "nvl-bag500", qty: 1 }],
+    price: 370000, avgCost: 0, reorderPoint: 20, productSlug: "whole-bean-500g", active: true, ...LOTS, shelfLifeDays: 365,
+    bom: [{ itemId: "btp-roast", qty: 0.5 }, { itemId: "nvl-bag500", qty: 1 }],
   },
   {
     id: "tp-wb1k", sku: "MS-WB1K", name: "Maison Specialty · Hạt rang 1kg", kind: "finished", unit: "túi",
-    price: 720000, avgCost: 0, reorderPoint: 20, productSlug: "whole-bean-1kg", active: true,
-    bom: [{ itemId: "nvl-green", qty: 1.2 }, { itemId: "nvl-bag1k", qty: 1 }],
+    price: 720000, avgCost: 0, reorderPoint: 20, productSlug: "whole-bean-1kg", active: true, ...LOTS, shelfLifeDays: 365,
+    bom: [{ itemId: "btp-roast", qty: 1 }, { itemId: "nvl-bag1k", qty: 1 }],
   },
   {
     id: "tp-drip10", sku: "MS-DRIP10", name: "Maison Specialty · Drip hộp 10 gói", kind: "finished", unit: "hộp",
-    price: 125000, avgCost: 0, reorderPoint: 30, productSlug: "drip-bags-10", active: true,
-    bom: [{ itemId: "nvl-green", qty: 0.1 }, { itemId: "nvl-drip", qty: 10 }, { itemId: "nvl-box10", qty: 1 }],
+    price: 125000, avgCost: 0, reorderPoint: 30, productSlug: "drip-bags-10", active: true, ...LOTS, shelfLifeDays: 365,
+    bom: [{ itemId: "btp-roast", qty: 0.1 }, { itemId: "nvl-drip", qty: 10 }, { itemId: "nvl-box10", qty: 1 }],
   },
   {
     id: "tp-drip5", sku: "MS-DRIP5", name: "Maison Specialty · Drip hộp 5 gói", kind: "finished", unit: "hộp",
-    price: 62000, avgCost: 0, reorderPoint: 30, productSlug: "drip-bags-5", active: true,
-    bom: [{ itemId: "nvl-green", qty: 0.05 }, { itemId: "nvl-drip", qty: 5 }, { itemId: "nvl-box5", qty: 1 }],
+    price: 62000, avgCost: 0, reorderPoint: 30, productSlug: "drip-bags-5", active: true, ...LOTS, shelfLifeDays: 365,
+    bom: [{ itemId: "btp-roast", qty: 0.05 }, { itemId: "nvl-drip", qty: 5 }, { itemId: "nvl-box5", qty: 1 }],
   },
 ];
 
@@ -102,7 +115,7 @@ export function blankData(today: ISODate): ErpData {
   const d = emptyData(today);
   return {
     ...d,
-    items: BASE_ITEMS.map((i) => ({ ...i, avgCost: i.kind === "finished" ? 0 : i.avgCost })),
+    items: BASE_ITEMS.map((i) => ({ ...i, avgCost: i.kind === "material" ? i.avgCost : 0 })),
     cashAccounts: [
       { id: "acc-cash", name: "Quỹ tiền mặt", kind: "cash", openingBalance: 0 },
       { id: "acc-bank", name: "Tài khoản ngân hàng", kind: "bank", openingBalance: 0 },
@@ -146,6 +159,7 @@ export function seedData(today: ISODate): ErpData {
   const opening: [string, number, number][] = [
     ["nvl-green", 450, 140000], ["nvl-bag250", 600, 3500], ["nvl-bag500", 300, 4500],
     ["nvl-bag1k", 300, 6000], ["nvl-drip", 4000, 600], ["nvl-box10", 300, 7000], ["nvl-box5", 300, 5000],
+    ["btp-roast", 40, 168000],
     ["tp-wb250", 80, 45500], ["tp-wb500", 40, 87000], ["tp-wb1k", 40, 174000],
     ["tp-drip10", 60, 27000], ["tp-drip5", 60, 17000],
   ];
@@ -155,10 +169,23 @@ export function seedData(today: ISODate): ErpData {
       const o = opening.find((x) => x[0] === i.id);
       return o ? { ...i, avgCost: o[2] } : i;
     }),
-    stockMoves: opening.map(([itemId, q, c], idx) => ({
-      id: `mv_open_${idx}`, date: start, itemId, qty: q, unitCost: c, kind: "opening" as const, note: "Tồn đầu kỳ",
-    })),
   };
+  // Opening stock: coffee gets one lot per item, counted and accepted at the start.
+  for (const [idx, [itemId, q, c]] of opening.entries()) {
+    let lotId: string | undefined;
+    if (d.items.find((i) => i.id === itemId)?.trackLots) {
+      const [next, lot] = newLot(d, { itemId, date: start, source: "opening", note: "Tồn đầu kỳ" });
+      d = { ...next, lots: next.lots.map((l) => (l.id === lot.id ? { ...l, qcStatus: "passed" as const } : l)) };
+      lotId = lot.id;
+    }
+    d = {
+      ...d,
+      stockMoves: [...d.stockMoves, {
+        id: `mv_open_${idx}`, date: start, itemId, qty: q, unitCost: c, kind: "opening" as const, note: "Tồn đầu kỳ",
+        ...(lotId ? { lotId } : {}),
+      }],
+    };
+  }
 
   // Suppliers
   const supplierIds: string[] = [];
@@ -199,9 +226,26 @@ export function seedData(today: ISODate): ErpData {
   }
 
   // Helpers
+  const QC_TEAM = ["Lò Thị Mai", "Quàng Văn Sơn"];
+  const qcPass = (date: ISODate, lotId: string) => {
+    const lot = d.lots.find((l) => l.id === lotId)!;
+    const kind = d.items.find((i) => i.id === lot.itemId)!.kind;
+    const metrics: QcMetrics =
+      kind === "material"
+        ? { moisture: between(105, 118) / 10, defects: between(1, 5), screen: "S16–18", smell: "Thơm, sạch" }
+        : kind === "semi"
+          ? { agtron: between(58, 68), cupping: between(820, 860) / 10, quakers: between(0, 3) }
+          : { netWeightOk: true, seal: true, label: true, valve: true };
+    d = recordQc(d, { date, lotId, inspector: pick(QC_TEAM), metrics, result: "passed", note: "" })[0];
+  };
+  const qcNewLots = (date: ISODate, refId: string) => {
+    for (const l of d.lots) if (l.refId === refId && l.qcStatus === "pending") qcPass(date, l.id);
+  };
+
   const purchase = (date: ISODate, supplierId: string, lines: { itemId: string; qty: number; unitCost: number }[], payAfter: number) => {
     const [next, p] = createPurchase(d, { date, supplierId, lines, note: "" });
     d = receivePurchase(next, p.id, addDays(date, 2));
+    qcNewLots(addDays(date, 2), p.id);
     const payDate = addDays(date, payAfter);
     if (payDate <= today) {
       const amount = purchaseTotal(p);
@@ -216,10 +260,34 @@ export function seedData(today: ISODate): ErpData {
     }
   };
 
+  const buyGreen = (date: ISODate, kg: number) => {
+    const [next, p] = createPurchase(d, { date: addDays(date, -3), supplierId: SUP_FARM, lines: [{ itemId: "nvl-green", qty: kg, unitCost: between(138, 148) * 1000 }], note: "Nhập bổ sung" });
+    const recv = addDays(date, -1) < start ? start : addDays(date, -1);
+    d = receivePurchase(next, p.id, recv);
+    qcNewLots(recv, p.id);
+  };
+  const roast = (date: ISODate, needKg: number) => {
+    // Batches of 15 kg green, the roaster's capacity.
+    const kgIn = Math.max(30, Math.ceil(needKg / 0.8 / 15) * 15);
+    if (usableQty(d, "nvl-green", date) < kgIn) buyGreen(date, 300);
+    const loss = between(140, 180) / 1000;
+    const [next, b] = createRoast(d, {
+      date, inputItemId: "nvl-green", kgIn, outputItemId: "btp-roast", kgOut: Math.round(kgIn * (1 - loss) * 10) / 10,
+      machine: "Giesen W15", profile: pick(["Medium · Filter", "Medium-dark · Espresso"]), roaster: "Cầm Văn Hùng", note: "",
+    });
+    d = next;
+    if (b.outputLotId) qcPass(date, b.outputLotId);
+  };
+
   const produce = (date: ISODate, itemId: string, q: number) => {
     const item = d.items.find((i) => i.id === itemId)!;
     for (const b of item.bom ?? []) {
       const need = b.qty * q;
+      if (b.itemId === "btp-roast") {
+        const have = usableQty(d, "btp-roast", date);
+        if (have < need) roast(date, need - have);
+        continue;
+      }
       if (onHand(d, b.itemId) < need) {
         const mat = d.items.find((i) => i.id === b.itemId)!;
         const sup = b.itemId === "nvl-green" ? SUP_FARM : b.itemId.startsWith("nvl-box") ? SUP_BOX : SUP_PACK;
@@ -228,13 +296,15 @@ export function seedData(today: ISODate): ErpData {
         d = receivePurchase(next, p.id, addDays(date, -1) < start ? start : addDays(date, -1));
       }
     }
-    d = createProduction(d, { date, outputItemId: itemId, qty: q, note: "Mẻ rang định kỳ" });
+    d = createProduction(d, { date, outputItemId: itemId, qty: q, note: "Đóng gói định kỳ" });
+    const batch = d.production[d.production.length - 1];
+    if (batch.outputLotId) qcPass(date, batch.outputLotId);
   };
 
   const finished = d.items.filter((i) => i.kind === "finished");
   const ensure = (date: ISODate, itemId: string, q: number) => {
     const item = finished.find((i) => i.id === itemId)!;
-    if (onHand(d, itemId) - q < item.reorderPoint) {
+    if (usableQty(d, itemId, date) - q < item.reorderPoint) {
       const batch = itemId === "tp-wb250" ? 120 : itemId.startsWith("tp-drip") ? 100 : 50;
       produce(date, itemId, Math.max(batch, q));
     }
@@ -373,6 +443,22 @@ export function seedData(today: ISODate): ErpData {
         const tf = `tf_seed_${day}`;
         d = { ...d, vouchers: d.vouchers.map((v) => (v.id === out.id || v.id === inn.id ? { ...v, transferId: tf } : v)) };
       }
+    }
+  }
+
+  // Leave QC some work: a green delivery waiting for inspection and one on hold.
+  const recent = addDays(today, -2);
+  if (recent > start) {
+    for (const [kg, hold] of [[120, false], [60, true]] as const) {
+      const [next, p] = createPurchase(d, { date: recent, supplierId: SUP_FARM, lines: [{ itemId: "nvl-green", qty: kg, unitCost: 142000 }], note: hold ? "Lô thử nghiệm natural" : "" });
+      d = receivePurchase(next, p.id, recent);
+      const lot = d.lots.find((l) => l.refId === p.id);
+      if (hold && lot)
+        d = recordQc(d, {
+          date: recent, lotId: lot.id, inspector: QC_TEAM[0], result: "hold",
+          metrics: { moisture: 12.8, defects: 4, screen: "S16–18", smell: "Hơi ngái" },
+          note: "Độ ẩm 12,8% vượt chuẩn — phơi/sấy lại rồi kiểm lại",
+        })[0];
     }
   }
 

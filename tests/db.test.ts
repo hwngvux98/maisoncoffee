@@ -114,6 +114,31 @@ d("database storage", () => {
     expect(snaps).toHaveLength(1);
   });
 
+  it("adds the lot tables to a database created before them, and stores lots and QC as rows", async () => {
+    await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, ADMIN);
+    // Pretend this database predates migration 004.
+    await admin.unsafe(`drop table erp_lots; drop table erp_qc_checks; delete from erp_migrations where id = '004_lots_qc'`);
+    const before = await fresh();
+    expect(before.data.lots).toEqual([]);
+
+    const r = await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-09", itemId: "nvl-green", qty: 30, reason: "Kiểm kê thừa" } }, ADMIN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.upsert.lots).toHaveLength(1);
+    const lotId = r.delta.upsert.lots![0].id;
+    const q = await db.executeCommand(
+      { type: "recordQc", input: { date: "2026-12-10", lotId, inspector: "Mai", metrics: { moisture: 11.2 }, result: "passed", note: "" } },
+      { name: "Sơn", role: "production" }
+    );
+    expect(q.ok).toBe(true);
+    const [{ status }] = await admin<{ status: string }[]>`select qc_status as status from erp_lots where id = ${lotId}`;
+    expect(status).toBe("passed");
+    const changes = await db.readChanges(before.version);
+    const merged = applyDelta(before.data, changes!.delta);
+    expect(strip(merged)).toEqual(strip((await fresh()).data));
+    expect(merged.qcChecks.map((c) => c.lotId)).toEqual([lotId]);
+  });
+
   it("never oversells under concurrent changes", async () => {
     await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-10", itemId: "tp-wb250", qty: 10, reason: "Tồn đầu" } }, ADMIN);
     const results = await Promise.all(

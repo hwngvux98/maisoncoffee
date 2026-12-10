@@ -9,6 +9,8 @@ import {
   createAdjustment,
   createOrder,
   createProduction,
+  createRoast,
+  recordQc,
   createPurchase,
   createTransfer,
   createVoucher,
@@ -26,6 +28,8 @@ import {
   upsertSupplier,
   ErpError,
   type OrderInput,
+  type PackInput,
+  type RoastInput,
   type VoucherInput,
   type WebOrderInput,
 } from "./ops";
@@ -40,6 +44,8 @@ import type {
   Item,
   OrderStatus,
   PurchaseLine,
+  QcCheck,
+  QcMetrics,
   StoreSettings,
   Supplier,
 } from "./types";
@@ -63,8 +69,10 @@ export type Command =
   | { type: "createPurchase"; input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }; receive: boolean }
   | { type: "receivePurchase"; id: string; date: ISODate }
   | { type: "cancelPurchase"; id: string }
-  | { type: "createProduction"; input: { date: ISODate; outputItemId: string; qty: number; note: string } }
-  | { type: "createAdjustment"; input: { date: ISODate; itemId: string; qty: number; reason: string } }
+  | { type: "createProduction"; input: PackInput }
+  | { type: "createRoast"; input: RoastInput }
+  | { type: "recordQc"; input: { date: ISODate; lotId: string; inspector: string; metrics: QcMetrics; result: QcCheck["result"]; note: string } }
+  | { type: "createAdjustment"; input: { date: ISODate; itemId: string; qty: number; reason: string; lotId?: string } }
   | { type: "createVoucher"; input: VoucherInput }
   | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
   | { type: "voidVoucher"; id: string; date: ISODate; reason: string }
@@ -77,7 +85,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "upsertCustomer", "upsertSupplier", "upsertItem", "upsertCashAccount", "updateCompany", "updateStoreSettings",
   "createOrder", "updateOrder", "setOrderStatus", "deleteOrder",
   "createPurchase", "receivePurchase", "cancelPurchase",
-  "createProduction", "createAdjustment",
+  "createProduction", "createRoast", "recordQc", "createAdjustment",
   "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
   "reset", "import",
 ]);
@@ -97,7 +105,12 @@ export function validateImport(data: unknown): ErpData {
   const d = data as ErpData;
   if (!d || d.version !== 1 || !Array.isArray(d.orders) || !Array.isArray(d.items) || !Array.isArray(d.vouchers) || !Array.isArray(d.stockMoves))
     throw new ErpError("File sao lưu không hợp lệ.");
-  return d;
+  return withDefaults(d);
+}
+
+/** Fill collections added after a dataset was created (backups, local storage). */
+export function withDefaults(d: ErpData): ErpData {
+  return { ...d, lots: Array.isArray(d.lots) ? d.lots : [], qcChecks: Array.isArray(d.qcChecks) ? d.qcChecks : [] };
 }
 
 export function applyCommand(data: ErpData, cmd: Command): CommandResult {
@@ -157,7 +170,27 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
     case "createProduction": {
       const next = createProduction(data, cmd.input);
       const b = next.production[next.production.length - 1];
-      return { data: next, createdId: b.id, summary: `Lệnh sản xuất ${b.code}: ${cmd.input.qty} × ${data.items.find((i) => i.id === cmd.input.outputItemId)?.sku}` };
+      const lot = next.lots.find((l) => l.id === b.outputLotId);
+      return {
+        data: next,
+        createdId: b.id,
+        summary: `Lệnh đóng gói ${b.code}: ${cmd.input.qty} × ${data.items.find((i) => i.id === cmd.input.outputItemId)?.sku}${lot ? ` · lô ${lot.code}` : ""}`,
+      };
+    }
+    case "createRoast": {
+      const [next, b] = createRoast(data, cmd.input);
+      const lot = next.lots.find((l) => l.id === b.outputLotId);
+      return {
+        data: next,
+        createdId: b.id,
+        summary: `Mẻ rang ${b.code}: ${cmd.input.kgIn} kg nhân → ${cmd.input.kgOut} kg rang (hao hụt ${b.roast?.lossPct}%)${lot ? ` · lô ${lot.code}` : ""}`,
+      };
+    }
+    case "recordQc": {
+      const [next, c] = recordQc(data, cmd.input);
+      const lot = data.lots.find((l) => l.id === c.lotId);
+      const label = { passed: "Đạt", hold: "Giữ", rejected: "Loại" }[c.result];
+      return { data: next, createdId: c.id, summary: `Phiếu QC ${c.code} · lô ${lot?.code ?? ""} → ${label}` };
     }
     case "createAdjustment": {
       const next = createAdjustment(data, cmd.input);

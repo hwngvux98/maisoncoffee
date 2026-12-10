@@ -12,12 +12,12 @@
 | --- | --- | --- |
 | Quản trị | Tất cả | Mọi thao tác; người dùng; danh mục & giá bán; cài đặt website; sao lưu/khôi phục; mở lại kỳ đã khóa |
 | Sale | Tổng quan (không có lãi/tiền), Đơn hàng, Khách hàng, Kho (xem) | Khách hàng; tạo/sửa/xác nhận/giao/hủy đơn; thu tiền đơn hàng |
-| Kế toán | Tất cả trừ quản lý người dùng & sao lưu | Phiếu thu/chi, chuyển tiền, **hủy phiếu**, mua hàng & trả NCC, sổ sách, **khóa sổ** |
-| Kho & Sản xuất / QC | Tổng quan (không có lãi/tiền), Đơn hàng, Kho, Mua hàng | Nhập kho phiếu mua, lệnh sản xuất, kiểm kê/điều chỉnh, chuyển đơn sang Đang giao/Hoàn thành |
+| Kế toán | Tất cả trừ quản lý người dùng & sao lưu (Sản xuất & QC chỉ xem) | Phiếu thu/chi, chuyển tiền, **hủy phiếu**, mua hàng & trả NCC, sổ sách, **khóa sổ** |
+| Kho & Sản xuất / QC | Tổng quan (không có lãi/tiền), Đơn hàng, Kho, Sản xuất & QC, Mua hàng | Nhập kho phiếu mua, **mẻ rang, đóng gói, phiếu QC, in nhãn lô, truy xuất**, kiểm kê/điều chỉnh, chuyển đơn sang Đang giao/Hoàn thành |
 
 Mọi thao tác được ghi vào **Nhật ký thao tác** kèm đúng tên tài khoản và vai trò của người làm.
 
-**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho & sản xuất · Mua hàng · Tài chính · Kế toán · Cài đặt (tùy vai trò).
+**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho · Sản xuất & QC · Mua hàng · Tài chính · Kế toán · Cài đặt (tùy vai trò).
 
 **Quy tắc vàng:**
 1. Góc trên hiển thị "Dữ liệu dùng chung · đã đồng bộ" — nếu không thấy, **đừng nhập liệu**, báo quản lý.
@@ -107,36 +107,60 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 
 ## 3. QC sản xuất & Kho
 
-> Phiên bản hiện tại chưa có phiếu QC trong hệ thống. Ghi kết quả QC vào sổ/biểu mẫu giấy hoặc Google Sheet theo mẫu ở 3.5, và ghi **số mẻ/lô vào ô Ghi chú** của lệnh sản xuất để truy vết.
+**Quy trình:** Nhân xanh về → **QC đầu vào** → **Mẻ rang** (cân vào/cân ra) → **QC sau rang** (màu, cupping) → **Đóng gói** → **QC đóng gói** → bán.
+Mỗi bước tạo một **lô** (mã dạng `LO261210-0101`). **Chỉ lô Đạt QC và còn hạn mới được dùng cho bước sau hoặc bán.** Lô *Chờ QC*, *Giữ*, *Loại* hay *hết hạn* thì hệ thống tự chặn, kể cả đơn website.
+
+Màn hình chính: **Sản xuất & QC** (menu trái). Ô **Lô chờ QC** và **Lô đang giữ** ở đầu trang là việc cần làm trong ngày.
 
 ### 3.1 Nhận nhân xanh / bao bì
 1. **Mua hàng → Tạo phiếu mua hàng** (NCC, mặt hàng, số lượng, đơn giá) — trạng thái *Đã đặt*.
-2. Hàng về: lấy mẫu QC đầu vào (3.5). **Chỉ khi Đạt** mới bấm **Nhập kho** trên phiếu (giá vốn bình quân tự cập nhật).
-3. Không đạt: không nhập kho, ghi ghi chú, báo quản lý để *Hủy phiếu* hoặc trả hàng.
+2. Hàng về: bấm **Nhập kho** trên phiếu. Nhân xanh vào **một lô mới, trạng thái Chờ QC** (ghi luôn NCC, phiếu nhập, hạn dùng). Bao bì không quản lý theo lô.
+3. Lấy mẫu → **Sản xuất & QC → Kiểm QC** trên dòng lô đó → nhập độ ẩm, lỗi/300g, cỡ sàng, mùi → chọn **Đạt / Giữ / Loại**.
+   - Chỉ tiêu ngoài chuẩn (VD độ ẩm ngoài 10–12%) được báo đỏ trên phiếu. Người QC vẫn là người quyết định.
+   - **Giữ** / **Loại** bắt buộc ghi lý do. Lô Giữ có thể *Kiểm lại* sau khi xử lý (sấy lại…).
+   - Lô **Loại**: không dùng được nữa. Báo Kế toán/Quản lý để trả NCC, hoặc xuất hủy bằng **Kho → Kiểm kê / điều chỉnh** (chọn đúng lô, đếm 0, ghi lý do).
 
-### 3.2 Lệnh sản xuất (rang & đóng gói)
-1. **Kho & sản xuất → Lệnh sản xuất** → chọn thành phẩm (VD túi 250g) và số lượng.
-2. Hệ thống trừ nguyên liệu theo **định mức BOM** (nhân xanh + bao bì) và nhập thành phẩm; báo lỗi nếu thiếu nguyên liệu.
-3. Ô **Ghi chú**: ghi `Mẻ rang số …, lô nhân …, khối lượng vào/ra …, người rang`.
-4. Hao hụt rang thực tế khác định mức nhiều (> ±2%) → báo quản lý cập nhật BOM hoặc điều chỉnh kho.
+### 3.2 Mẻ rang
+1. **Sản xuất & QC → Mẻ rang**: chọn nhân xanh và **lô** (để *Tự động* = lô hết hạn trước dùng trước, FEFO). Nhập **kg nhân vào**, **kg cân ra thực tế**, máy, profile, người rang, ghi chú.
+2. Hệ thống tự tính **hao hụt %** và **giá thành/kg**. Toàn bộ giá trị nhân xanh chuyển sang cà phê rang, nên hao hụt cao làm giá thành tăng.
+   - Hao hụt ngoài 12–20% được báo đỏ. Trên 35% hệ thống từ chối, coi như cân sai.
+3. Cà phê rang vào **lô Chờ QC**. Sau khi nguội/cup: **Kiểm QC** → màu Agtron, điểm cupping SCA (≥ 80), hạt non, hương vị → Đạt/Giữ/Loại.
+4. Tab **Mẻ rang** là sổ mẻ rang: hao hụt, giá thành, Agtron, cupping từng mẻ; xuất CSV để xem xu hướng.
 
-### 3.3 Định mức (BOM)
-Mỗi thành phẩm có định mức trong *sửa mặt hàng*. VD dữ liệu mẫu: túi 250g dùng 0,3 kg nhân xanh (≈ hao hụt rang 17%) + 1 túi 250g. Chỉ quản lý sản xuất sửa BOM.
+### 3.3 Đóng gói
+1. **Sản xuất & QC → Đóng gói** → chọn thành phẩm (VD túi 250g) và số lượng. Hệ thống trừ **cà phê rang + bao bì theo định mức (BOM)**. Có thể chọn đích danh lô cà phê rang, hoặc để FEFO.
+2. Thành phẩm vào **lô mới, Chờ QC**, hạn dùng tính tự động (dữ liệu mẫu: 365 ngày).
+3. **Kiểm QC đóng gói**: cân mẫu, hàn kín, van, nhãn (ngày rang, HSD, mã lô). Bỏ tick mục nào là mục đó không đạt. **Đạt** thì Sale mới bán được lô này (ô *SL (bán được …)* trên đơn hàng chỉ tính hàng Đạt, còn hạn).
+4. **In nhãn lô**: nút máy in ở mỗi dòng lô. Nhãn 60 × 40 mm có tên sản phẩm, mã lô, ngày rang, ngày đóng gói, HSD và **mã QR**. Quét QR bằng điện thoại (đã đăng nhập ERP) sẽ mở thẳng trang truy xuất của lô.
 
-### 3.4 Kiểm kê / điều chỉnh
-- **Kiểm kê định kỳ**: nhập *Số đếm thực tế* → hệ thống tính chênh lệch với *Tồn sổ sách* và tạo phiếu điều chỉnh.
-- Hàng hỏng/mẫu thử/QC hủy: điều chỉnh âm, **bắt buộc ghi lý do**.
-- **Thẻ kho / Lịch sử nhập xuất** để tra một mặt hàng đi đâu.
+### 3.4 Truy xuất nguồn gốc
+- **Sản xuất & QC → Truy xuất**: gõ/quét mã lô bất kỳ.
+  - **Truy ngược**: túi → lô cà phê rang (mẻ, máy, người rang, hao hụt, cupping) → lô nhân xanh → **NCC, phiếu nhập**, kèm kết quả QC từng bước.
+  - **Truy xuôi**: từ một lô nhân xanh (hoặc lô rang) ra mọi lô đã làm từ nó và **mọi đơn hàng/khách hàng đã mua** (tên, SĐT, số lượng). Dùng khi cần thu hồi.
+- Click mã lô ở bất kỳ bảng nào để mở truy xuất.
 
-### 3.5 Biểu mẫu QC tạm thời (đến khi có module QC)
-| Công đoạn | Chỉ tiêu ghi nhận | Kết quả |
-| --- | --- | --- |
-| Nhân xanh đầu vào | NCC, số phiếu mua, độ ẩm (%), số lỗi/300g, cỡ sàng, mùi, ảnh mẫu | Đạt / Giữ / Loại |
-| Mẻ rang | Số mẻ, lô nhân, máy, profile, kg vào, kg ra, hao hụt %, màu, ghi chú cảm quan | Đạt / Giữ / Loại |
-| Cupping (theo lịch) | Mẻ, điểm SCA, ghi chú hương vị, người cup | — |
-| Đóng gói | Số lệnh SX, khối lượng tịnh mẫu (n=5), hàn mép, nhãn, ngày rang, HSD | Đạt / Giữ |
+### 3.5 Định mức (BOM) & cài đặt lô (Quản trị)
+- Mỗi thành phẩm có định mức trong **Kho → sửa mặt hàng**. Dữ liệu mẫu: túi 250g dùng **0,25 kg cà phê rang** + 1 túi; drip 10 gói dùng 0,1 kg rang + 10 túi lọc + 1 hộp.
+  - Hao hụt rang nay tính theo từng mẻ thực tế, không cộng vào BOM nữa.
+- Loại mặt hàng: *Thành phẩm* (155), *Bán thành phẩm – cà phê rang mộc* (154), *Nguyên vật liệu/bao bì* (152).
+- Phần **Lô hàng & QC** trong mặt hàng:
+  - **Quản lý theo lô**: bật cho cà phê.
+  - **Lô mới phải Đạt QC**: bật nếu cần kiểm trước khi dùng/bán.
+  - **Hạn dùng (ngày)**.
+- **Dữ liệu đang chạy từ giai đoạn 0** (chưa có lô): Quản trị làm 3 bước.
+  1. Tạo mặt hàng *Bán thành phẩm* "Cà phê rang mộc" (kg).
+  2. Bật lô + QC cho nhân xanh, cà phê rang và thành phẩm.
+  3. Sửa BOM thành phẩm từ nhân xanh sang cà phê rang.
 
-**[Sắp có]**: phiếu QC trong ERP, lô & hạn dùng, tách công đoạn rang–đóng gói, hao hụt thực tế từng mẻ, tem QR truy xuất, lô chưa Đạt không bán được.
+  Tồn kho cũ chưa có lô vẫn dùng/bán bình thường (dùng trước) cho đến khi hết.
+
+### 3.6 Kiểm kê / điều chỉnh
+- **Kho → Kiểm kê / điều chỉnh**: với hàng quản lý theo lô, **chọn lô** rồi nhập *Số đếm thực tế* → hệ thống tạo phiếu điều chỉnh chênh lệch cho đúng lô đó.
+- Hàng thừa không rõ lô → chọn *Hàng thừa không thuộc lô nào*. Hệ thống tạo lô mới (Chờ QC).
+- Hàng hỏng/mẫu thử/lô Loại: điều chỉnh âm, **bắt buộc ghi lý do**.
+- **Thẻ kho** (click tên mặt hàng) có cột Lô để tra hàng đi đâu.
+
+**[Sắp có]**: đính kèm ảnh mẫu QC, lịch cupping, báo cáo hao hụt theo máy/người rang.
 
 ---
 
@@ -150,5 +174,5 @@ Mỗi thành phẩm có định mức trong *sửa mặt hàng*. VD dữ liệu 
 - [ ] Đăng nhập bằng email được cấp và **đổi mật khẩu** (Tài khoản của tôi).
 - [ ] Đọc mục của vai trò mình trong tài liệu này.
 - [ ] Xem *Tổng quan* và giải thích được 3 chỉ số chính cho quản lý.
-- [ ] Thực hành trên **bản demo cục bộ** (quản lý chạy ERP không có `DATABASE_URL`, dữ liệu mẫu tự nạp và không ảnh hưởng dữ liệu thật): Sale tạo–xác nhận–hoàn thành 1 đơn; Kế toán lập 1 phiếu thu + 1 phiếu chi; QC/Kho tạo 1 phiếu mua → nhập kho → 1 lệnh sản xuất.
+- [ ] Thực hành trên **bản demo cục bộ** (quản lý chạy ERP không có `DATABASE_URL`, dữ liệu mẫu tự nạp và không ảnh hưởng dữ liệu thật): Sale tạo–xác nhận–hoàn thành 1 đơn; Kế toán lập 1 phiếu thu + 1 phiếu chi; QC/Kho tạo 1 phiếu mua → nhập kho → QC đầu vào → 1 mẻ rang → QC → đóng gói → QC → truy xuất lô vừa đóng.
 - [ ] Biết người cần báo khi gặp lỗi.

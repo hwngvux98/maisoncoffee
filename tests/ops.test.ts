@@ -42,10 +42,28 @@ function shop() {
         ],
       },
     },
-    { type: "createProduction", input: { date: "2026-01-06", outputItemId: "tp-wb250", qty: 20, note: "Mẻ 1" } },
     { type: "upsertCustomer", today: "2026-01-06", input: { name: "Quán A", type: "cafe", phone: "0900000001", email: "", address: "HN", taxCode: "", note: "" } }
   );
-  return { data: r.data, customerId: r.ids[2]! };
+  const customerId = r.ids[1]!;
+  d = passQc(r.data, "2026-01-05");
+  d = run(d, {
+    type: "createRoast",
+    input: {
+      date: "2026-01-06", inputItemId: "nvl-green", kgIn: 15, outputItemId: "btp-roast", kgOut: 12.6,
+      machine: "W15", profile: "Medium", roaster: "Hùng", note: "",
+    },
+  }).data;
+  d = passQc(d, "2026-01-06");
+  d = run(d, { type: "createProduction", input: { date: "2026-01-06", outputItemId: "tp-wb250", qty: 20, note: "Mẻ 1" } }).data;
+  d = passQc(d, "2026-01-06");
+  return { data: d, customerId };
+}
+
+/** Pass QC for every lot waiting for it. */
+function passQc(data: ErpData, date: string): ErpData {
+  for (const lot of data.lots.filter((l) => l.qcStatus === "pending"))
+    data = run(data, { type: "recordQc", input: { date, lotId: lot.id, inspector: "QC", metrics: {}, result: "passed", note: "" } }).data;
+  return data;
 }
 
 function confirmedOrder(data: ErpData, customerId: string, date = "2026-01-10") {

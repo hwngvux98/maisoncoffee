@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
-import { applyCommand, type Command } from "./commands";
+import { applyCommand, withDefaults, type Command } from "./commands";
 import { seedData } from "./seed";
 import { todayISO } from "./format";
 import { erpChanges, loadErp, runCommand } from "@/app/admin/erp-actions";
@@ -93,7 +93,8 @@ export async function initErp(mode: ErpMode, user: ErpUser | null): Promise<void
   useErp.setState({ mode, user, loadError: null });
   if (mode === "local") {
     await useErp.persist.rehydrate();
-    if (!useErp.getState().data) useErp.setState({ data: seedData(todayISO()) });
+    const saved = useErp.getState().data;
+    useErp.setState({ data: saved ? withDefaults(saved) : seedData(todayISO()) });
     useErp.setState({ hydrated: true });
     return;
   }
