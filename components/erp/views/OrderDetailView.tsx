@@ -1,12 +1,13 @@
 "use client";
 
+import { VoucherActions } from "../VoidVoucher";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
 import { isPosted, orderPaid, orderTotals } from "@/lib/erp/ops";
-import { useData } from "@/lib/erp/store";
-import { dateVN, money, qty } from "@/lib/erp/format";
+import { useData, useRole } from "@/lib/erp/store";
+import { dateVN, money, qty, todayISO } from "@/lib/erp/format";
 import { CHANNELS, CUSTOMER_TYPES, ORDER_STATUS } from "@/lib/erp/labels";
 import type { OrderStatus } from "@/lib/erp/types";
 import { SettleModal } from "../forms";
@@ -15,6 +16,9 @@ import { OrderFormView } from "./OrderFormView";
 
 export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
   const data = useData();
+  const role = useRole();
+  const sells = role === "admin" || role === "sales";
+  const ships = sells || role === "production";
   const router = useRouter();
   const [payOpen, setPayOpen] = useState(false);
   const order = data.orders.find((o) => o.id === id);
@@ -31,8 +35,8 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
   const st = ORDER_STATUS[order.status];
 
   const change = (status: OrderStatus, msg: string) => {
-    if (status === "cancelled" && !confirm(`Hủy đơn ${order.code}? Hàng sẽ được hoàn lại kho.`)) return;
-    void act({ type: "setOrderStatus", id: order.id, status }, msg);
+    if (status === "cancelled" && !confirm(`Hủy đơn ${order.code}? Hàng sẽ được hoàn lại kho${isPosted(order.status) ? " và doanh thu được ghi giảm vào hôm nay" : ""}.`)) return;
+    void act({ type: "setOrderStatus", id: order.id, status, date: todayISO() }, msg);
   };
 
   return (
@@ -51,7 +55,7 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
         }
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
-            {order.status === "draft" && (
+            {order.status === "draft" && sells && (
               <>
                 <Button
                   variant="danger"
@@ -70,12 +74,12 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
             )}
             {(order.status === "confirmed" || order.status === "shipping") && (
               <>
-                <Button variant="danger" onClick={() => change("cancelled", "Đã hủy đơn, hàng đã hoàn kho.")}>Hủy đơn</Button>
-                {order.status === "confirmed" && <Button onClick={() => change("shipping", "Đơn đang giao.")}>Giao hàng</Button>}
-                <Button variant="primary" onClick={() => change("completed", "Đơn đã hoàn thành.")}>Hoàn thành</Button>
+                {sells && <Button variant="danger" onClick={() => change("cancelled", "Đã hủy đơn, hàng đã hoàn kho.")}>Hủy đơn</Button>}
+                {order.status === "confirmed" && ships && <Button onClick={() => change("shipping", "Đơn đang giao.")}>Giao hàng</Button>}
+                {ships && <Button variant="primary" onClick={() => change("completed", "Đơn đã hoàn thành.")}>Hoàn thành</Button>}
               </>
             )}
-            {due > 0 && <Button variant="primary" onClick={() => setPayOpen(true)}>Thu tiền</Button>}
+            {due > 0 && role !== "production" && <Button variant="primary" onClick={() => setPayOpen(true)}>Thu tiền</Button>}
             <Button onClick={() => window.print()}><Printer size={16} /> In</Button>
           </div>
         }
@@ -145,16 +149,9 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
                       <td className={td}>{v.code}</td>
                       <td className={td}>{dateVN(v.date)}</td>
                       <td className={td}>{data.cashAccounts.find((a) => a.id === v.accountId)?.name}</td>
-                      <td className={tdR}>{money(v.amount)}</td>
+                      <td className={`${tdR} ${v.voidedBy ? "line-through opacity-60" : ""}`}>{money(v.direction === "in" ? v.amount : -v.amount)}</td>
                       <td className={`${td} text-right`}>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Xóa phiếu ${v.code}`}
-                          onClick={() => confirm(`Xóa phiếu thu ${v.code}?`) && act({ type: "deleteVoucher", id: v.id }, "Đã xóa phiếu thu.")}
-                        >
-                          <Trash2 size={15} />
-                        </Button>
+                        <VoucherActions v={v} />
                       </td>
                     </tr>
                   ))}

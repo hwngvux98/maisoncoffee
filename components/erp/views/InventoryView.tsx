@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Download, Factory, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import { uid } from "@/lib/erp/ops";
-import { useData } from "@/lib/erp/store";
+import { NO_LOT, lotBalances, uid, usableQty } from "@/lib/erp/ops";
+import { useData, useRole } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
-import { MOVE_KINDS } from "@/lib/erp/labels";
+import { ITEM_KINDS, MOVE_KINDS, QC_STATUS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
 import { downloadCsv } from "@/lib/erp/csv";
 import type { BomLine, Item, ItemKind, StockMoveKind } from "@/lib/erp/types";
@@ -15,17 +16,19 @@ import {
   act, inputClass, td, tdR, th, thR, useLimit,
 } from "../ui";
 
-type Tab = "stock" | "production" | "moves" | "adjust";
+type Tab = "stock" | "moves" | "adjust";
 
 export function InventoryView() {
   const data = useData();
+  const role = useRole();
   const [tab, setTab] = useState<Tab>("stock");
   const [itemModal, setItemModal] = useState<Item | "new" | null>(null);
   const [cardItem, setCardItem] = useState<Item | null>(null);
-  const [prodOpen, setProdOpen] = useState(false);
   const [adjOpen, setAdjOpen] = useState(false);
   const stock = useMemo(() => stockMap(data), [data]);
   const reserved = useMemo(() => draftDemand(data), [data]);
+  const today = todayISO();
+  const usable = useMemo(() => new Map(data.items.filter((i) => i.trackLots).map((i) => [i.id, usableQty(data, i.id, today)])), [data, today]);
 
   const valueOf = (kind: ItemKind) => data.items.filter((i) => i.kind === kind).reduce((s, i) => s + Math.max(stock.get(i.id) ?? 0, 0) * i.avgCost, 0);
   const low = data.items.filter((i) => i.active && (stock.get(i.id) ?? 0) <= i.reorderPoint);
@@ -33,21 +36,27 @@ export function InventoryView() {
   return (
     <>
       <PageHeader
-        title="Kho & sản xuất"
-        subtitle="Tồn kho tính theo phương pháp bình quân gia quyền. Lệnh sản xuất trừ nguyên liệu theo định mức (BOM) và nhập thành phẩm."
+        title="Kho"
+        subtitle="Tồn kho tính theo phương pháp bình quân gia quyền. Mặt hàng quản lý theo lô chỉ dùng/bán được phần đã Đạt QC và còn hạn."
         actions={
           <>
-            <Button onClick={() => setAdjOpen(true)}><SlidersHorizontal size={16} /> Kiểm kê / điều chỉnh</Button>
-            <Button onClick={() => setProdOpen(true)}><Factory size={16} /> Lệnh sản xuất</Button>
-            <Button variant="primary" onClick={() => setItemModal("new")}><Plus size={16} /> Thêm mặt hàng</Button>
+            {(role === "admin" || role === "production") && (
+              <>
+                <Button onClick={() => setAdjOpen(true)}><SlidersHorizontal size={16} /> Kiểm kê / điều chỉnh</Button>
+                <Link href="/admin/production" className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-white px-4 text-sm font-medium hover:bg-cream-050">
+                  <Factory size={16} /> Rang, đóng gói & QC
+                </Link>
+              </>
+            )}
+            {role === "admin" && <Button variant="primary" onClick={() => setItemModal("new")}><Plus size={16} /> Thêm mặt hàng</Button>}
           </>
         }
       />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Giá trị thành phẩm" value={moneyShort(valueOf("finished"))} />
-        <Stat label="Giá trị nguyên vật liệu" value={moneyShort(valueOf("material"))} />
+        <Stat label="Giá trị NVL & cà phê rang" value={moneyShort(valueOf("material") + valueOf("semi"))} sub={`Cà phê rang chưa đóng gói: ${moneyShort(valueOf("semi"))}`} />
         <Stat label="Mặt hàng dưới mức tối thiểu" value={low.length} tone={low.length ? "warn" : "good"} sub={low.length ? low.map((i) => i.sku).join(", ") : "Ổn định"} />
-        <Stat label="Lệnh sản xuất tháng này" value={data.production.filter((p) => p.date.slice(0, 7) === todayISO().slice(0, 7)).length} />
+        <Stat label="Lô chờ / giữ QC" value={data.lots.filter((l) => l.qcStatus === "pending" || l.qcStatus === "hold").length} sub="Xem ở Sản xuất & QC" />
       </div>
 
       <Tabs<Tab>
@@ -55,7 +64,6 @@ export function InventoryView() {
         onChange={setTab}
         tabs={[
           { id: "stock", label: "Tồn kho" },
-          { id: "production", label: "Sản xuất" },
           { id: "moves", label: "Lịch sử nhập xuất" },
           { id: "adjust", label: "Điều chỉnh" },
         ]}
@@ -63,14 +71,17 @@ export function InventoryView() {
 
       {tab === "stock" && (
         <div className="space-y-4">
-          {(["finished", "material"] as const).map((kind) => (
-            <Card key={kind} title={kind === "finished" ? "Thành phẩm" : "Nguyên vật liệu & bao bì"}>
+          {(["finished", "semi", "material"] as const).filter((k) => k !== "semi" || data.items.some((i) => i.kind === "semi")).map((kind) => {
+            const lotsHere = data.items.some((i) => i.kind === kind && i.trackLots);
+            return (
+            <Card key={kind} title={ITEM_KINDS[kind]}>
               <TableWrap>
                 <thead>
                   <tr>
                     <th className={th}>SKU</th>
                     <th className={th}>Tên</th>
                     <th className={thR}>Tồn</th>
+                    {lotsHere && <th className={thR} title="Phần đã Đạt QC, còn hạn">Dùng/bán được</th>}
                     {kind === "finished" && <th className={thR}>Giữ cho đơn nháp</th>}
                     <th className={thR}>Tối thiểu</th>
                     <th className={thR}>Giá vốn BQ</th>
@@ -91,6 +102,11 @@ export function InventoryView() {
                           <button type="button" className="text-left font-medium text-green-700 hover:underline" onClick={() => setCardItem(i)}>{i.name}</button>
                         </td>
                         <td className={tdR}><strong>{qty(have)}</strong> {i.unit}</td>
+                        {lotsHere && (
+                          <td className={`${tdR} ${usable.has(i.id) && usable.get(i.id)! < have ? "text-gold-700" : ""}`}>
+                            {usable.has(i.id) ? qty(usable.get(i.id)!) : "—"}
+                          </td>
+                        )}
                         {kind === "finished" && <td className={tdR}>{reserved.get(i.id) ? qty(reserved.get(i.id)!) : "—"}</td>}
                         <td className={tdR}>{qty(i.reorderPoint)}</td>
                         <td className={tdR}>{money(i.avgCost)}</td>
@@ -113,7 +129,7 @@ export function InventoryView() {
                           </td>
                         )}
                         <td className={`${td} text-right`}>
-                          <Button size="sm" variant="ghost" aria-label={`Sửa ${i.name}`} onClick={() => setItemModal(i)}><Pencil size={15} /></Button>
+                          {role === "admin" && <Button size="sm" variant="ghost" aria-label={`Sửa ${i.name}`} onClick={() => setItemModal(i)}><Pencil size={15} /></Button>}
                         </td>
                       </tr>
                     );
@@ -121,63 +137,22 @@ export function InventoryView() {
                 </tbody>
               </TableWrap>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {tab === "production" && <ProductionList />}
       {tab === "moves" && <MovesList />}
       {tab === "adjust" && <AdjustList />}
 
       {itemModal && <ItemModal item={itemModal === "new" ? undefined : itemModal} onClose={() => setItemModal(null)} />}
       {cardItem && <StockCard item={cardItem} onClose={() => setCardItem(null)} />}
-      <ProductionModal open={prodOpen} onClose={() => setProdOpen(false)} />
       <AdjustModal open={adjOpen} onClose={() => setAdjOpen(false)} />
     </>
   );
 }
 
 /* --------------------------------------------------------------- lists */
-
-function ProductionList() {
-  const data = useData();
-  const { limit, more } = useLimit(30);
-  const list = [...data.production].reverse();
-  const name = (id: string) => data.items.find((i) => i.id === id)?.name ?? id;
-  const unit = (id: string) => data.items.find((i) => i.id === id)?.unit ?? "";
-  if (!list.length) return <Card><Empty>Chưa có lệnh sản xuất.</Empty></Card>;
-  return (
-    <Card>
-      <TableWrap>
-        <thead>
-          <tr>
-            <th className={th}>Số lệnh</th>
-            <th className={th}>Ngày</th>
-            <th className={th}>Thành phẩm</th>
-            <th className={thR}>Số lượng</th>
-            <th className={th}>Nguyên liệu tiêu hao</th>
-            <th className={thR}>Tổng chi phí</th>
-            <th className={thR}>Giá thành / đv</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.slice(0, limit).map((b) => (
-            <tr key={b.id}>
-              <td className={td}>{b.code}</td>
-              <td className={td}>{dateVN(b.date)}</td>
-              <td className={td}>{name(b.outputItemId)}</td>
-              <td className={tdR}>{qty(b.qty)} {unit(b.outputItemId)}</td>
-              <td className={`${td} text-xs text-ink-500`}>{b.inputs.map((i) => `${name(i.itemId)}: ${qty(i.qty)} ${unit(i.itemId)}`).join(" · ")}</td>
-              <td className={tdR}>{money(b.totalCost)}</td>
-              <td className={tdR}>{money(b.totalCost / b.qty)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </TableWrap>
-      <ShowMore shown={Math.min(limit, list.length)} total={list.length} onMore={more} />
-    </Card>
-  );
-}
 
 function MovesList() {
   const data = useData();
@@ -292,6 +267,7 @@ function StockCard({ item, onClose }: { item: Item; onClose: () => void }) {
   const moves = data.stockMoves.filter((m) => m.itemId === item.id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const rows: { m: (typeof moves)[number]; bal: number }[] = [];
   for (const m of moves) rows.push({ m, bal: Math.round(((rows.at(-1)?.bal ?? 0) + m.qty) * 1000) / 1000 });
+  const lotCode = new Map(data.lots.map((l) => [l.id, l.code]));
   return (
     <Modal open onClose={onClose} title={`Thẻ kho · ${item.name}`} wide>
       <TableWrap>
@@ -300,6 +276,7 @@ function StockCard({ item, onClose }: { item: Item; onClose: () => void }) {
             <th className={th}>Ngày</th>
             <th className={th}>Loại</th>
             <th className={th}>Chứng từ</th>
+            {item.trackLots && <th className={th}>Lô</th>}
             <th className={thR}>Nhập</th>
             <th className={thR}>Xuất</th>
             <th className={thR}>Tồn</th>
@@ -311,6 +288,7 @@ function StockCard({ item, onClose }: { item: Item; onClose: () => void }) {
               <td className={td}>{dateVN(m.date)}</td>
               <td className={td}>{MOVE_KINDS[m.kind]}</td>
               <td className={`${td} text-xs text-ink-500`}>{m.note}</td>
+              {item.trackLots && <td className={`${td} font-mono text-xs`}>{m.lotId ? lotCode.get(m.lotId) : "—"}</td>}
               <td className={tdR}>{m.qty > 0 ? qty(m.qty) : ""}</td>
               <td className={tdR}>{m.qty < 0 ? qty(-m.qty) : ""}</td>
               <td className={`${tdR} font-medium`}>{qty(bal)}</td>
@@ -329,7 +307,7 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
     item ?? { id: uid("itm"), sku: "", name: "", kind: "finished", unit: "túi", price: 0, avgCost: 0, reorderPoint: 0, bom: [], active: true }
   );
   const set = <K extends keyof Item>(k: K, v: Item[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const materials = data.items.filter((i) => i.kind === "material");
+  const materials = data.items.filter((i) => i.kind !== "finished");
   const bom = form.bom ?? [];
   const setBom = (b: BomLine[]) => set("bom", b);
   const estCost = bom.reduce((s, b) => s + b.qty * (data.items.find((i) => i.id === b.itemId)?.avgCost ?? 0), 0);
@@ -350,8 +328,7 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
         <Field label="Loại">
           {(id) => (
             <select id={id} className={inputClass} value={form.kind} disabled={!!item} onChange={(e) => set("kind", e.target.value as ItemKind)}>
-              <option value="finished">Thành phẩm</option>
-              <option value="material">Nguyên vật liệu / bao bì</option>
+              {(Object.keys(ITEM_KINDS) as ItemKind[]).map((k) => <option key={k} value={k}>{ITEM_KINDS[k]}</option>)}
             </select>
           )}
         </Field>
@@ -360,12 +337,31 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
         {form.kind === "finished" && (
           <Field label="Giá bán lẻ">{(id) => <NumberInput id={id} value={form.price} min={0} step={1000} onChange={(n) => set("price", n)} />}</Field>
         )}
-        {!item && form.kind === "material" && (
+        {!item && form.kind !== "finished" && (
           <Field label="Giá vốn tham chiếu" hint="Cập nhật tự động khi nhập mua">{(id) => <NumberInput id={id} value={form.avgCost} min={0} onChange={(n) => set("avgCost", n)} />}</Field>
         )}
         <label className="flex items-center gap-2 self-end pb-2.5 text-sm">
           <input type="checkbox" className="h-4 w-4 accent-green-700" checked={form.active} onChange={(e) => set("active", e.target.checked)} /> Đang kinh doanh
         </label>
+        <fieldset className="grid gap-3 rounded-lg border border-line p-3 sm:col-span-3 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-semibold">Lô hàng & QC</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-green-700" checked={Boolean(form.trackLots)} onChange={(e) => setForm((f) => ({ ...f, trackLots: e.target.checked, requireQc: e.target.checked ? f.requireQc : false }))} />
+            Quản lý theo lô
+          </label>
+          <label className={`flex items-center gap-2 text-sm ${form.trackLots ? "" : "opacity-50"}`}>
+            <input type="checkbox" className="h-4 w-4 accent-green-700" disabled={!form.trackLots} checked={Boolean(form.requireQc)} onChange={(e) => set("requireQc", e.target.checked)} />
+            Lô mới phải Đạt QC mới dùng/bán
+          </label>
+          <Field label="Hạn dùng (ngày từ ngày lô)" hint="0 = không theo dõi hạn">
+            {(id) => <NumberInput id={id} value={form.shelfLifeDays ?? 0} min={0} step={1} onChange={(n) => set("shelfLifeDays", n || undefined)} />}
+          </Field>
+          {form.trackLots && (
+            <p className="text-xs text-ink-500 sm:col-span-3">
+              Mỗi lần nhập/rang/đóng gói tạo một lô (mã LO…). Tồn kho cũ chưa có lô vẫn dùng được như bình thường cho đến khi hết.
+            </p>
+          )}
+        </fieldset>
         {form.kind === "finished" && (
           <Field
             label="Sản phẩm trên website"
@@ -415,73 +411,43 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
   );
 }
 
-function ProductionModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const data = useData();
-  const finished = data.items.filter((i) => i.kind === "finished" && i.active && i.bom?.length);
-  const [itemId, setItemId] = useState(finished[0]?.id ?? "");
-  const [q, setQ] = useState(50);
-  const [date, setDate] = useState(todayISO());
-  const [note, setNote] = useState("");
-  const stock = stockMap(data);
-  const item = data.items.find((i) => i.id === itemId);
-  const needs = (item?.bom ?? []).map((b) => {
-    const m = data.items.find((i) => i.id === b.itemId)!;
-    return { m, need: b.qty * q, have: stock.get(m.id) ?? 0 };
-  });
-  const cost = needs.reduce((s, n) => s + n.need * n.m.avgCost, 0);
-  const save = async () => {
-    if (await act({ type: "createProduction", input: { date, outputItemId: itemId, qty: q, note } }, `Đã nhập kho ${qty(q)} ${item?.unit} ${item?.name}.`)) onClose();
-  };
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Lệnh sản xuất (rang & đóng gói)"
-      wide
-      footer={<><Button onClick={onClose}>Hủy</Button><Button variant="primary" onClick={save}>Xác nhận sản xuất</Button></>}
-    >
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Thành phẩm" className="sm:col-span-3">
-          {(id) => (
-            <select id={id} className={inputClass} value={itemId} onChange={(e) => setItemId(e.target.value)}>
-              {finished.map((i) => <option key={i.id} value={i.id}>{i.name} — tồn {qty(stock.get(i.id) ?? 0)}</option>)}
-            </select>
-          )}
-        </Field>
-        <Field label={`Số lượng (${item?.unit ?? ""})`}>{(id) => <NumberInput id={id} value={q} min={0} step={1} onChange={setQ} />}</Field>
-        <Field label="Ngày">{(id) => <input id={id} type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-        <Field label="Ghi chú">{(id) => <input id={id} className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Mẻ rang số…" />}</Field>
-      </div>
-      <h3 className="mb-2 mt-5 text-sm font-semibold">Nguyên vật liệu cần dùng</h3>
-      <ul className="divide-y divide-line rounded-lg border border-line text-sm">
-        {needs.map(({ m, need, have }) => (
-          <li key={m.id} className="flex justify-between gap-3 px-3 py-2">
-            <span>{m.name}</span>
-            <span className={`tabular-nums ${have < need ? "font-semibold text-flag-red" : "text-ink-700"}`}>
-              {qty(need)} / tồn {qty(have)} {m.unit}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-sm text-ink-500">
-        Giá thành dự kiến: <strong className="text-ink-900">{money(cost)}</strong> ({money(q ? cost / q : 0)} / {item?.unit})
-      </p>
-    </Modal>
-  );
-}
-
 function AdjustModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const data = useData();
   const stock = stockMap(data);
   const [itemId, setItemId] = useState(data.items[0]?.id ?? "");
+  // For lot-tracked items the count is per lot; "" = stock without a lot, "new" = a found lot not in the books.
+  const [lotKey, setLotKey] = useState<string>("");
   const [counted, setCounted] = useState<number>(stock.get(data.items[0]?.id ?? "") ?? 0);
   const [date, setDate] = useState(todayISO());
   const [reason, setReason] = useState("Kiểm kê định kỳ");
-  const book = stock.get(itemId) ?? 0;
-  const diff = Math.round((counted - book) * 1000) / 1000;
   const item = data.items.find((i) => i.id === itemId);
+  const balances = item?.trackLots ? lotBalances(data, itemId) : null;
+  const lotOptions = item?.trackLots
+    ? data.lots.filter((l) => l.itemId === itemId && (balances?.get(l.id) ?? 0) !== 0).sort((a, b) => (a.date < b.date ? 1 : -1))
+    : [];
+  const book = !item?.trackLots ? stock.get(itemId) ?? 0 : lotKey === "new" ? 0 : balances?.get(lotKey || NO_LOT) ?? 0;
+  const diff = Math.round((counted - book) * 1000) / 1000;
+  const pickItem = (id: string) => {
+    setItemId(id);
+    const it = data.items.find((i) => i.id === id);
+    if (it?.trackLots) {
+      const bal = lotBalances(data, id);
+      const first = data.lots.filter((l) => l.itemId === id && (bal.get(l.id) ?? 0) !== 0).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+      const key = first?.id ?? ((bal.get(NO_LOT) ?? 0) !== 0 ? "" : "new");
+      setLotKey(key);
+      setCounted(key === "new" ? 0 : bal.get(key || NO_LOT) ?? 0);
+    } else {
+      setLotKey("");
+      setCounted(stock.get(id) ?? 0);
+    }
+  };
+  const pickLot = (key: string) => {
+    setLotKey(key);
+    setCounted(key === "new" ? 0 : balances?.get(key || NO_LOT) ?? 0);
+  };
   const save = async () => {
-    if (await act({ type: "createAdjustment", input: { date, itemId, qty: diff, reason } }, "Đã điều chỉnh tồn kho.")) onClose();
+    const lotId = item?.trackLots && lotKey && lotKey !== "new" ? lotKey : undefined;
+    if (await act({ type: "createAdjustment", input: { date, itemId, qty: diff, reason, lotId } }, "Đã điều chỉnh tồn kho.")) onClose();
   };
   return (
     <Modal
@@ -493,11 +459,26 @@ function AdjustModal({ open, onClose }: { open: boolean; onClose: () => void }) 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Mặt hàng" className="sm:col-span-2">
           {(id) => (
-            <select id={id} className={inputClass} value={itemId} onChange={(e) => { setItemId(e.target.value); setCounted(stock.get(e.target.value) ?? 0); }}>
+            <select id={id} className={inputClass} value={itemId} onChange={(e) => pickItem(e.target.value)}>
               {data.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           )}
         </Field>
+        {item?.trackLots && (
+          <Field label="Lô" className="sm:col-span-2" hint="Hàng hỏng, lô bị Loại: đếm 0 để xuất hủy cả lô.">
+            {(id) => (
+              <select id={id} className={inputClass} value={lotKey} onChange={(e) => pickLot(e.target.value)}>
+                {(balances?.get(NO_LOT) ?? 0) !== 0 && <option value="">Hàng chưa có lô · {qty(balances!.get(NO_LOT)!)} {item.unit}</option>}
+                {lotOptions.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.code} · {qty(balances?.get(l.id) ?? 0)} {item.unit} · {QC_STATUS[l.qcStatus].label}
+                  </option>
+                ))}
+                <option value="new">Hàng thừa không thuộc lô nào (tạo lô mới)</option>
+              </select>
+            )}
+          </Field>
+        )}
         <Field label="Tồn sổ sách">{(id) => <input id={id} className={inputClass} disabled value={`${qty(book)} ${item?.unit ?? ""}`} />}</Field>
         <Field label="Số đếm thực tế">{(id) => <NumberInput id={id} value={counted} min={0} onChange={setCounted} />}</Field>
         <Field label="Ngày">{(id) => <input id={id} type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>

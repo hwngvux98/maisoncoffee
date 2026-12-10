@@ -74,3 +74,8 @@ export function dateVN(s: ISODate | undefined): string {
 export function daysBetween(a: ISODate, b: ISODate): number {
   return Math.round((parseISO(b).getTime() - parseISO(a).getTime()) / 86400000);
 }
+
+/** Today's business date in Vietnam, whatever the server's time zone. */
+export function vnToday(): ISODate {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+}

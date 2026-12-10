@@ -1,9 +1,17 @@
 /**
- * Minimal password gate for the ERP. A single shared password lives in the
- * ADMIN_PASSWORD env var; the session cookie holds an HMAC derived from it,
- * so changing the password signs everybody out. Works in Proxy and in Node.
+ * Session cookie basics, safe for Proxy and Node.
+ *
+ * Staff sign in with their own account (lib/erp/users.ts): the cookie then
+ * holds "u.<random token>", checked against erp_sessions on the server.
+ *
+ * The shared ADMIN_PASSWORD is only a bootstrap/recovery door (see
+ * lib/erp/session.ts#legacyLoginAllowed): its cookie holds an HMAC derived
+ * from the password, so changing the password signs those sessions out.
  */
 export const SESSION_COOKIE = "maison_erp_session";
+
+/** Prefix of per-user session tokens (as opposed to the shared-password HMAC). */
+export const USER_TOKEN_PREFIX = "u.";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 
 /** Dev-only fallback so `npm run dev` works without setup. Never used in production. */
@@ -41,7 +49,7 @@ export async function isValidSession(cookieValue: string | undefined): Promise<b
   return safeEqual(cookieValue, await sessionToken(pw));
 }
 
-/** Display name the user typed at login, used to attribute changes in the activity log. */
+/** Display name typed at a shared-password login, used to attribute changes in the activity log. */
 export const USER_COOKIE = "maison_erp_user";
 
 export function cleanUserName(raw: string): string {

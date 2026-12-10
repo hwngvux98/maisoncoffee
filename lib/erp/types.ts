@@ -9,7 +9,11 @@
 
 export type ISODate = string; // YYYY-MM-DD
 
-export type ItemKind = "finished" | "material";
+/**
+ * finished: sellable SKU (155) · material: green coffee, packaging (152) ·
+ * semi: roasted bulk coffee waiting to be packed (154, work in progress).
+ */
+export type ItemKind = "finished" | "material" | "semi";
 
 export interface BomLine {
   itemId: string;
@@ -32,6 +36,54 @@ export interface Item {
   /** Bill of materials used by production batches. */
   bom?: BomLine[];
   active: boolean;
+  /** Every receipt creates a lot (lô); issues and sales take stock from specific lots (FEFO). */
+  trackLots?: boolean;
+  /** New lots wait for a QC inspection ("Đạt") before they can be used or sold. */
+  requireQc?: boolean;
+  /** Days from the lot date to its expiry (hạn dùng). 0/empty = no expiry. */
+  shelfLifeDays?: number;
+}
+
+export type QcStatus = "pending" | "passed" | "hold" | "rejected";
+
+export type LotSource = "opening" | "purchase" | "roast" | "pack" | "adjust";
+
+/**
+ * A lot (lô) of one item: green coffee from one delivery, one roast batch, one
+ * packing run. Stock moves carry `lotId`, so every bag can be traced back
+ * through its parents to the green coffee and the supplier.
+ */
+export interface Lot {
+  id: string;
+  code: string;
+  itemId: string;
+  date: ISODate;
+  expiry?: ISODate;
+  source: LotSource;
+  /** Document that created the lot (purchase, production batch, adjustment). */
+  refId?: string;
+  supplierId?: string;
+  /** Lots consumed to make this one. */
+  parents?: string[];
+  qcStatus: QcStatus;
+  note: string;
+}
+
+export type QcStage = "green" | "roast" | "pack";
+
+/** Measurements on a QC form. Keys depend on the stage (see labels QC_FIELDS). */
+export type QcMetrics = Record<string, number | string | boolean>;
+
+export interface QcCheck {
+  id: string;
+  code: string;
+  date: ISODate;
+  lotId: string;
+  stage: QcStage;
+  inspector: string;
+  metrics: QcMetrics;
+  result: Exclude<QcStatus, "pending">;
+  note: string;
 }
 
 export type StockMoveKind =
@@ -40,7 +92,9 @@ export type StockMoveKind =
   | "sale"
   | "production_in"
   | "production_out"
-  | "adjust";
+  | "adjust"
+  /** Stock returned when a confirmed order is cancelled (the original "sale" move is kept). */
+  | "sale_reversal";
 
 export interface StockMove {
   id: string;
@@ -52,6 +106,8 @@ export interface StockMove {
   kind: StockMoveKind;
   refId?: string;
   note?: string;
+  /** Lot the quantity belongs to (items with lot tracking). */
+  lotId?: string;
 }
 
 export type CustomerType = "retail" | "cafe" | "wholesale" | "agent";
@@ -96,6 +152,8 @@ export interface Order {
   vatRate: number; // e.g. 0, 0.08, 0.1
   status: OrderStatus;
   note: string;
+  /** Date a confirmed order was cancelled; its sale is reversed in the books on this date. */
+  cancelledAt?: ISODate;
 }
 
 export interface Supplier {
@@ -126,16 +184,40 @@ export interface Purchase {
   note: string;
 }
 
+export interface ProductionInput extends BomLine {
+  /** Lots the quantity was taken from (items with lot tracking). */
+  lots?: { lotId: string; qty: number }[];
+}
+
+export interface RoastDetails {
+  machine: string;
+  profile: string;
+  roaster: string;
+  /** Green coffee in, roasted coffee out (kg). */
+  kgIn: number;
+  kgOut: number;
+  /** Weight lost in roasting, % of kgIn. */
+  lossPct: number;
+}
+
+/**
+ * A production run. stage "roast": green coffee → roasted bulk (actual yield);
+ * stage "pack": roasted coffee + packaging → SKU by BOM. Older batches have no
+ * stage (one step from green to SKU).
+ */
 export interface ProductionBatch {
   id: string;
   code: string;
   date: ISODate;
+  stage?: "roast" | "pack";
   outputItemId: string;
   qty: number;
-  inputs: BomLine[];
+  inputs: ProductionInput[];
   /** Total cost of inputs consumed, fixed at the time of production. */
   totalCost: number;
   note: string;
+  outputLotId?: string;
+  roast?: RoastDetails;
 }
 
 export interface StockAdjustment {
@@ -146,6 +228,8 @@ export interface StockAdjustment {
   qty: number; // signed
   unitCost: number;
   reason: string;
+  /** Lot counted (items with lot tracking). */
+  lotId?: string;
 }
 
 export type CashAccountKind = "cash" | "bank" | "ewallet";
@@ -184,6 +268,11 @@ export interface CashVoucher {
   transferId?: string;
   party: string;
   note: string;
+  /** Set on a reversing voucher: the voucher it cancels. */
+  reversalOf?: string;
+  /** Set on a cancelled (voided) voucher: the reversing voucher, and why. */
+  voidedBy?: string;
+  voidReason?: string;
 }
 
 export interface CompanyInfo {
@@ -216,6 +305,12 @@ export interface ErpData {
   store?: StoreSettings;
   /** Date of opening balances (cash accounts + "opening" stock moves). */
   openingDate: ISODate;
+  /**
+   * Books are closed up to and including this date: no document dated on or
+   * before it can be created, changed or cancelled. Corrections go into an
+   * open period instead (reversing entries).
+   */
+  lockedThrough?: ISODate;
   items: Item[];
   stockMoves: StockMove[];
   customers: Customer[];
@@ -226,5 +321,7 @@ export interface ErpData {
   adjustments: StockAdjustment[];
   cashAccounts: CashAccount[];
   vouchers: CashVoucher[];
+  lots: Lot[];
+  qcChecks: QcCheck[];
   counters: Record<string, number>;
 }

@@ -1,0 +1,221 @@
+/**
+ * Integration tests against a real PostgreSQL. Set TEST_DATABASE_URL to a
+ * throwaway database (every table in it is dropped); skipped otherwise.
+ */
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import postgres from "postgres";
+import { applyCommand } from "@/lib/erp/commands";
+import { applyDelta } from "@/lib/erp/delta";
+import { onHand } from "@/lib/erp/ops";
+import type { ErpData } from "@/lib/erp/types";
+import { demo } from "./helpers";
+
+const url = process.env.TEST_DATABASE_URL;
+const d = url ? describe : describe.skip;
+
+type Db = typeof import("@/lib/erp/db");
+type Users = typeof import("@/lib/erp/users");
+let db: Db;
+let users: Users;
+let admin: postgres.Sql;
+
+const ADMIN = { name: "Chủ", role: "admin" as const };
+
+async function dropAll() {
+  await admin.unsafe(`drop schema public cascade; create schema public;`);
+  db.resetProcessCache();
+}
+
+/** Read what a brand-new server instance would see. */
+async function fresh(): Promise<{ version: number; data: ErpData }> {
+  db.resetProcessCache();
+  return db.readState();
+}
+
+/** Drop ids and other volatile bits so two datasets can be compared by content. */
+const strip = (x: ErpData) => JSON.parse(JSON.stringify(x));
+
+beforeAll(async () => {
+  if (!url) return;
+  process.env.DATABASE_URL = url;
+  admin = postgres(url, { onnotice: () => {} });
+  db = await import("@/lib/erp/db");
+  users = await import("@/lib/erp/users");
+});
+
+d("database storage", () => {
+  beforeEach(async () => {
+    await dropAll();
+  });
+
+  it("migrates an existing single-document database without losing anything", async () => {
+    const legacy = demo();
+    await admin.unsafe(`create table erp_state (id smallint primary key default 1, version integer not null, data jsonb not null,
+                         updated_at timestamptz not null default now(), updated_by text not null default '')`);
+    await admin`insert into erp_state (id, version, data) values (1, 42, ${admin.json(legacy as never)})`;
+
+    const { version, data } = await fresh();
+    expect(version).toBe(42);
+    expect(strip(data)).toEqual(strip(legacy));
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_orders`;
+    expect(n).toBe(legacy.orders.length);
+    const log = await db.readLog();
+    expect(log[0].type).toBe("migrate");
+    // The old table is left as a backup.
+    const [{ v }] = await admin<{ v: number }[]>`select version as v from erp_state`;
+    expect(v).toBe(42);
+  });
+
+  it("starts a new database blank, at version 0", async () => {
+    const { version, data } = await fresh();
+    expect(version).toBe(0);
+    expect(data.orders).toEqual([]);
+    expect(data.items.length).toBeGreaterThan(0);
+  });
+
+  it("writes only changed rows, and a new instance reads back exactly the same data", async () => {
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const before = await fresh();
+    const order = before.data.orders.find((o) => o.status === "confirmed")!;
+    const r = await db.executeCommand({ type: "setOrderStatus", id: order.id, status: "shipping" }, ADMIN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.upsert.orders).toHaveLength(1);
+    expect(r.delta.full).toBeUndefined();
+    const rows = await admin<{ n: number }[]>`select count(*)::int as n from erp_orders where version = ${r.version}`;
+    expect(rows[0].n).toBe(1);
+
+    const expected = applyCommand(before.data, { type: "setOrderStatus", id: order.id, status: "shipping" }).data;
+    expect(strip((await fresh()).data)).toEqual(strip(expected));
+  });
+
+  it("serves the rows changed since a version, including removals", async () => {
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const base = await fresh();
+    const draft = base.data.orders.find((o) => o.status === "draft")!;
+    await db.executeCommand({ type: "deleteOrder", id: draft.id }, ADMIN);
+    await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-10", itemId: "nvl-green", qty: -1, reason: "Mẫu QC" } }, ADMIN);
+
+    const changes = await db.readChanges(base.version);
+    expect(changes).not.toBeNull();
+    expect(changes!.delta.full).toBeUndefined();
+    expect(changes!.delta.remove.orders).toEqual([draft.id]);
+    const merged = applyDelta(base.data, changes!.delta);
+    expect(strip(merged)).toEqual(strip((await fresh()).data));
+    expect(await db.readChanges(changes!.version)).toBeNull();
+  });
+
+  it("sends the full dataset to browsers that held a version from before a reset", async () => {
+    const base = await fresh();
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const changes = await db.readChanges(base.version);
+    expect(changes!.delta.full?.orders.length).toBeGreaterThan(0);
+    const snaps = await db.readSnapshots();
+    expect(snaps).toHaveLength(1);
+  });
+
+  it("adds the lot tables to a database created before them, and stores lots and QC as rows", async () => {
+    await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, ADMIN);
+    // Pretend this database predates migration 004.
+    await admin.unsafe(`drop table erp_lots; drop table erp_qc_checks; delete from erp_migrations where id = '004_lots_qc'`);
+    const before = await fresh();
+    expect(before.data.lots).toEqual([]);
+
+    const r = await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-09", itemId: "nvl-green", qty: 30, reason: "Kiểm kê thừa" } }, ADMIN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.upsert.lots).toHaveLength(1);
+    const lotId = r.delta.upsert.lots![0].id;
+    const q = await db.executeCommand(
+      { type: "recordQc", input: { date: "2026-12-10", lotId, inspector: "Mai", metrics: { moisture: 11.2 }, result: "passed", note: "" } },
+      { name: "Sơn", role: "production" }
+    );
+    expect(q.ok).toBe(true);
+    const [{ status }] = await admin<{ status: string }[]>`select qc_status as status from erp_lots where id = ${lotId}`;
+    expect(status).toBe("passed");
+    const changes = await db.readChanges(before.version);
+    const merged = applyDelta(before.data, changes!.delta);
+    expect(strip(merged)).toEqual(strip((await fresh()).data));
+    expect(merged.qcChecks.map((c) => c.lotId)).toEqual([lotId]);
+  });
+
+  it("never oversells under concurrent changes", async () => {
+    await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-10", itemId: "tp-wb250", qty: 10, reason: "Tồn đầu" } }, ADMIN);
+    const results = await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-10", itemId: "tp-wb250", qty: -1, reason: `Xuất ${i}` } }, ADMIN)
+      )
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(10);
+    const { data, version } = await fresh();
+    expect(onHand(data, "tp-wb250")).toBe(0);
+    expect(version).toBe(11);
+  });
+
+  it("enforces roles on the server", async () => {
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const { data } = await fresh();
+    const v = data.vouchers.find((x) => x.category === "sale_receipt")!;
+    const sales = await db.executeCommand({ type: "voidVoucher", id: v.id, date: "2026-12-10", reason: "x" }, { name: "Lan", role: "sales" });
+    expect(sales).toEqual({ ok: false, error: expect.stringMatching(/quyền/) });
+    const site = await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, { name: "Website", role: "system" });
+    expect(site.ok).toBe(false);
+    const accountant = await db.executeCommand({ type: "voidVoucher", id: v.id, date: "2026-12-10", reason: "Thu trùng" }, { id: "u1", name: "Hoa", role: "accountant" });
+    expect(accountant.ok).toBe(true);
+    const log = await db.readLog();
+    expect(log[0]).toMatchObject({ actor: "Hoa", role: "accountant", type: "voidVoucher" });
+  });
+});
+
+d("users and sessions", () => {
+  beforeEach(async () => {
+    await dropAll();
+  });
+
+  it("signs in, locks after repeated failures, and signs out deactivated users", async () => {
+    const created = await users.saveUser({ email: "Lan@Maison.vn", name: "Lan", role: "sales", active: true, password: "mat-khau-1" }, null);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.user.email).toBe("lan@maison.vn");
+
+    const ok = await users.login("lan@maison.vn", "mat-khau-1");
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect((await users.sessionUser(ok.token))?.role).toBe("sales");
+    // Only a hash of the token is stored.
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_sessions where token_hash = ${ok.token}`;
+    expect(n).toBe(0);
+
+    for (let i = 0; i < 5; i++) expect((await users.login("lan@maison.vn", "sai")).ok).toBe(false);
+    const locked = await users.login("lan@maison.vn", "mat-khau-1");
+    expect(locked).toEqual({ ok: false, error: expect.stringMatching(/tạm khóa/) });
+
+    await users.saveUser({ id: created.user.id, email: "lan@maison.vn", name: "Lan", role: "sales", active: false }, null);
+    expect(await users.sessionUser(ok.token)).toBeNull();
+  });
+
+  it("always keeps one active admin, and refuses duplicate emails", async () => {
+    const a = await users.saveUser({ email: "chu@maison.vn", name: "Chủ", role: "admin", active: true, password: "12345678" }, null);
+    if (!a.ok) throw new Error(a.error);
+    expect(await users.countActiveAdmins()).toBe(1);
+    const demote = await users.saveUser({ id: a.user.id, email: "chu@maison.vn", name: "Chủ", role: "sales", active: true }, null);
+    expect(demote).toEqual({ ok: false, error: expect.stringMatching(/ít nhất một Quản trị/) });
+    const dup = await users.saveUser({ email: "CHU@maison.vn", name: "Khác", role: "sales", active: true, password: "12345678" }, null);
+    expect(dup).toEqual({ ok: false, error: expect.stringMatching(/đã có tài khoản/) });
+    const short = await users.saveUser({ email: "x@maison.vn", name: "X", role: "sales", active: true, password: "123" }, null);
+    expect(short.ok).toBe(false);
+  });
+
+  it("changes a password and signs out other devices", async () => {
+    const a = await users.saveUser({ email: "kt@maison.vn", name: "Kế toán", role: "accountant", active: true, password: "ban-dau-1" }, null);
+    if (!a.ok) throw new Error(a.error);
+    const s1 = await users.login("kt@maison.vn", "ban-dau-1");
+    const s2 = await users.login("kt@maison.vn", "ban-dau-1");
+    if (!s1.ok || !s2.ok) throw new Error("login failed");
+    expect(await users.changeOwnPassword(a.user.id, "sai", "moi-12345", s1.token)).toMatch(/không đúng/);
+    expect(await users.changeOwnPassword(a.user.id, "ban-dau-1", "moi-12345", s1.token)).toBeNull();
+    expect(await users.sessionUser(s1.token)).not.toBeNull();
+    expect(await users.sessionUser(s2.token)).toBeNull();
+    expect((await users.login("kt@maison.vn", "moi-12345")).ok).toBe(true);
+  });
+});

@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { dbConfigured, readState } from "@/lib/erp/db";
 import { availableQty, storeSettings } from "@/lib/erp/ops";
+import { vnToday } from "@/lib/erp/format";
 import type { ErpData } from "@/lib/erp/types";
 
 /** Cache tag for everything the website reads from the ERP. Revalidated after every ERP change. */
@@ -11,7 +12,7 @@ export interface CatalogEntry {
   price: number;
   /** "Đang kinh doanh" in the ERP. Inactive products are hidden from listings. */
   active: boolean;
-  /** Units that can still be ordered online (on hand minus unconfirmed orders). */
+  /** Units that can still be ordered online (sellable stock — QC-passed, unexpired lots — minus unconfirmed orders). */
   available: number;
 }
 
@@ -28,9 +29,10 @@ export interface StoreCatalog {
 export function catalogFromData(data: ErpData): StoreCatalog {
   const settings = storeSettings(data);
   const entries: Record<string, CatalogEntry> = {};
+  const today = vnToday();
   for (const item of data.items) {
     if (item.kind !== "finished" || !item.productSlug) continue;
-    entries[item.productSlug] = { price: item.price, active: item.active, available: availableQty(data, item.id) };
+    entries[item.productSlug] = { price: item.price, active: item.active, available: availableQty(data, item.id, today) };
   }
   return {
     entries,

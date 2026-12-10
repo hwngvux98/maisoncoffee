@@ -20,7 +20,8 @@ Copy `.env.example` to `.env.local` and fill in:
 | `RESEND_API_KEY` | `/api/wholesale` route | Sends the wholesale sample-kit request email via [Resend](https://resend.com). Without it the form returns a real error state (the failure path is intentional, not a bug). |
 | `RESEND_FROM_DOMAIN` | Outgoing email | Domain the site sends from (`wholesale@`, `orders@`). Defaults to `maisoncoffeevn.com`. It must be verified at resend.com/domains, or every send fails. |
 | `DATABASE_URL` | `/admin` ERP (shared data) | PostgreSQL connection string. Set it to share one dataset across all staff/devices; tables are created on first use. Unset = browser-only storage. |
-| `ADMIN_PASSWORD` | `/admin` ERP | Shared password for the internal ERP. Required in production; dev falls back to `maison-admin`. Changing it signs everyone out. |
+| `ADMIN_PASSWORD` | `/admin` ERP (first setup / recovery) | Shared password that signs in as an administrator **only until the first admin account exists** (or always, without `DATABASE_URL`). Dev falls back to `maison-admin`. |
+| `ADMIN_RECOVERY` | `/admin` ERP | Set to `1` temporarily to re-enable the `ADMIN_PASSWORD` sign-in, e.g. if the only admin lost their password. Remove it afterwards. |
 | `NEXT_PUBLIC_SITE_URL` | SEO metadata, sitemap, JSON-LD | Falls back to `https://maisoncoffeevn.com`, the production domain. |
 
 ## Structure
@@ -35,28 +36,42 @@ Copy `.env.example` to `.env.local` and fill in:
 
 ## ERP (`/admin`)
 
-An internal operations system (Vietnamese UI) for running the business, behind a password (`ADMIN_PASSWORD`, enforced by `proxy.ts` and re-checked in `app/admin/(erp)/layout.tsx`).
+An internal operations system (Vietnamese UI) for running the business. Staff sign in with their own account (email + password) and see only what their role allows.
 
 | Module | Route | What it does |
 | --- | --- | --- |
 | Tổng quan | `/admin` | Revenue, gross/net profit, cash, receivables/payables, 6-month revenue chart, sales by channel, pending orders, low-stock alerts |
 | Đơn hàng | `/admin/orders` | Orders from website / store / Shopee / TikTok / B2B; draft → confirmed → shipping → completed / cancelled; confirming deducts stock, cancelling returns it; receipts, printable order, CSV export |
 | Khách hàng | `/admin/customers` | Retail, cafés, wholesale and agents with purchase history, average order value and outstanding balance |
-| Kho & sản xuất | `/admin/inventory` | Finished goods and materials, weighted-average cost, reorder points, stock card per item, roasting/packing production orders driven by a bill of materials, stock counts/adjustments |
+| Kho | `/admin/inventory` | Finished goods, roasted bulk coffee (semi-finished) and materials, weighted-average cost, reorder points, sellable (QC-passed, unexpired) stock, stock card per item with lots, stock counts/adjustments per lot |
+| Sản xuất & QC | `/admin/production` | Lots with expiry (FEFO), roast batches (green → roasted, actual yield and loss, machine/profile/roaster), packing by bill of materials, QC inspections (green / roast / pack) with pass–hold–reject, 60 × 40 mm lot labels with a QR code, traceability from any lot back to the green coffee and supplier and forward to the customers who bought it |
 | Mua hàng | `/admin/purchases` | Suppliers, purchase orders, goods receipt (updates cost), supplier payments |
 | Tài chính | `/admin/finance` | Cash/bank/e-wallet book, receipts & payments, internal transfers, AR aging, AP, monthly cash-flow statement |
 | Kế toán | `/admin/accounting` | Double-entry general ledger generated automatically from the documents above (simplified TT133 chart of accounts): P&L, balance sheet, trial balance, general journal, account ledger, CSV export |
-| Cài đặt | `/admin/settings` | Company info, cash accounts and opening balances, JSON backup/restore, reset to demo or blank data |
+| Cài đặt | `/admin/settings` | Users & roles, company info, cash accounts and opening balances, period lock (khóa sổ), activity log, JSON backup/restore, reset to demo or blank data |
+| Tài khoản | `/admin/account` | Own profile, role, password change |
+
+### Users, roles and controls
+
+- **Accounts** (`lib/erp/users.ts`): one per person, email + password (scrypt). Sessions are random tokens in an httpOnly cookie; only their SHA-256 is stored (`erp_sessions`, 7 days). 5 wrong passwords lock the account for 15 minutes. Deactivating a user, changing their role or resetting their password signs them out everywhere.
+- **First setup:** sign in with `ADMIN_PASSWORD`, open *Cài đặt → Người dùng*, create your own **Quản trị** account. From then on the shared password stops working; you are sent to sign in with email and create the other accounts.
+- **Roles** (`lib/erp/permissions.ts`): *Quản trị* (everything), *Sale* (customers, orders, order receipts), *Kế toán* (vouchers, transfers, cancelling vouchers, purchases & payables, books, period lock), *Kho & Sản xuất / QC* (goods receipt, production, stock counts, shipping status). Enforced on the server for every page (`lib/erp/session.ts#canAccess`) and every command (`commandDenial`, checked inside the database transaction); the UI hides what a role cannot use.
+- **No deleting posted documents:** a cash voucher is cancelled with a reversing voucher on the cancellation date (*Hủy phiếu*, reason required); cancelling a confirmed order returns stock with `sale_reversal` moves and books the reversal on the cancellation date. Only drafts are deleted.
+- **Period lock** (*khóa sổ*, `ErpData.lockedThrough`): nothing dated on or before the lock date can be created, changed or cancelled. Accountants can extend the lock; only an admin can reopen.
+- **Activity log** (`erp_log`): who (account + role), what (one-line summary) and the exact command payload, plus sign-ins and user changes.
 
 Code lives in `lib/erp/*` (domain model, pure business operations in `ops.ts`, ledger in `ledger.ts`, demo seed in `seed.ts`) and `components/erp/*` (UI).
 
 ### Storage
 
-- **Shared mode (`DATABASE_URL` set, recommended):** all data lives in PostgreSQL (`lib/erp/db.ts`). The dataset is a single versioned JSONB document; every change is a typed command (`lib/erp/commands.ts`) sent to a Server Action (`app/admin/erp-actions.ts`), which locks the row, applies the command to the *latest* data using the same rules as the UI (`lib/erp/ops.ts`), and saves it in one transaction. Concurrent users can't overwrite each other, and checks such as stock levels always run against current data. Other users' changes reach each browser within ~15 s (and on window focus).
-  - `erp_log` records who did what. The name is the one typed at login, since everyone shares one password.
-  - `erp_snapshot` keeps the previous dataset before every reset/restore (last 50), restorable from *Cài đặt*.
-  - Setup on Vercel: add a Postgres database (e.g. Neon from the Vercel Marketplace), make sure `DATABASE_URL` is available to the project, and redeploy. Tables are created automatically on first request. Then open *Cài đặt*: if a browser still holds data from browser-only mode, an **Đưa lên database** button moves it up. Alternatively restore a `.json` backup.
-- **Browser-only mode (no `DATABASE_URL`):** data lives in that browser's `localStorage`. Each device has its own copy and clearing browser data deletes it. This mode is for local development and demos.
+- **Shared mode (`DATABASE_URL` set, recommended):** all data lives in PostgreSQL (`lib/erp/db.ts`). Any Postgres works; on Vercel, add one from the Marketplace (e.g. Neon) — no other database or service is needed.
+  - **One table per collection** (`erp_orders`, `erp_stock_moves`, `erp_vouchers`, `erp_lots`, `erp_qc_checks`, …): one row per record, the record as JSONB plus generated columns (code, date, status, customer…) with indexes for SQL queries and reporting. Settings, counters and the period lock live in `erp_meta` with the dataset **version**.
+  - Every change is a typed command (`lib/erp/commands.ts`) sent to a Server Action (`app/admin/erp-actions.ts`). In one transaction it locks `erp_meta`, checks the user's permission, applies the command to the *latest* data with the same rules the UI uses (`lib/erp/ops.ts`), writes **only the rows that changed** (`lib/erp/delta.ts`), stamped with the new version, and logs it. Concurrent users can't overwrite each other, and stock levels, payment limits and the period lock are always checked against current data.
+  - Each server instance keeps the latest dataset in memory, keyed by version, so a command normally reads nothing but the version row. Browsers fetch only the rows changed since the version they hold (~15 s polling and on window focus), and each command returns only its own changes.
+  - Schema changes are versioned migrations (`erp_migrations`), run automatically on first request. Databases from before 2027 (the single-document `erp_state` table) are **migrated automatically** on first request and `erp_state` is left untouched as a backup.
+  - `erp_snapshot` keeps the previous dataset before every reset/restore (last 50), restorable from *Cài đặt* (admin).
+  - Setup on Vercel: add a Postgres database, make sure `DATABASE_URL` is available to the project, set `ADMIN_PASSWORD`, and redeploy. Then sign in with `ADMIN_PASSWORD` and create the admin account (see above). If a browser still holds data from browser-only mode, *Cài đặt* offers **Đưa lên database**; alternatively restore a `.json` backup.
+- **Browser-only mode (no `DATABASE_URL`):** data lives in that browser's `localStorage`. Each device has its own copy and clearing browser data deletes it. No user accounts (the shared `ADMIN_PASSWORD` signs in as admin). This mode is for local development and demos.
 
 On first open in browser-only mode the ERP loads about 6 months of fictional demo data; a fresh database starts empty (demo data can be loaded from *Cài đặt*).
 
@@ -64,7 +79,7 @@ On first open in browser-only mode the ERP loads about 6 months of fictional dem
 
 With `DATABASE_URL` set, the storefront and the ERP share one source of truth:
 
-- **Products:** each finished item in the ERP can be linked to a storefront product (*Kho & sản xuất → sửa mặt hàng → Sản phẩm trên website*). The website shows the ERP's selling price. Unticking *Đang kinh doanh* hides the product from listings. When stock runs out the product shows as sold out, unless *Cài đặt → Cửa hàng online → Cho đặt cả khi hết hàng* is on. Images, copy and translations still live in `lib/products.ts` + `lib/i18n.ts`.
+- **Products:** each finished item in the ERP can be linked to a storefront product (*Kho → sửa mặt hàng → Sản phẩm trên website*). The website shows the ERP's selling price. Unticking *Đang kinh doanh* hides the product from listings. When sellable stock runs out (for lot-tracked items: lots that passed QC and are not expired) the product shows as sold out, unless *Cài đặt → Cửa hàng online → Cho đặt cả khi hết hàng* is on. Images, copy and translations still live in `lib/products.ts` + `lib/i18n.ts`.
 - **Freshness:** storefront pages read the catalog through `unstable_cache` (tag `erp-catalog`, `lib/storefront/catalog.ts`), and every ERP change revalidates that tag. `/checkout` always reads the database directly, so buyers see exactly what they will pay.
 - **Checkout** (`/checkout`, `/vi/checkout`, `/zh/checkout`): the buyer enters name, phone, address and an optional email, then picks COD or bank transfer. `app/checkout-actions.ts` validates the input. `placeWebOrder` (`lib/erp/ops.ts`) then runs inside the ERP's locked transaction and re-prices everything from the ERP:
   - It refuses the order if stock is short or the total the buyer saw has changed.
@@ -74,7 +89,7 @@ With `DATABASE_URL` set, the storefront and the ERP share one source of truth:
 - **Settings:** shipping fee, free-shipping threshold, bank transfer details and the on/off switch for online orders are in *ERP → Cài đặt → Cửa hàng online*.
 - **Without `DATABASE_URL`:** the site falls back to the static prices in `lib/products.ts`, and the checkout button shows the "email us to order" notice.
 
-An online payment provider (VNPay, MoMo, Stripe…) would hook in after `placeOrder` creates the order.
+An online payment provider (VNPay, MoMo, Stripe…) would hook in after `placeOrder` creates the order. Checkout runs commands as the `system` actor, which may only place website orders.
 
 ## Placeholder assets
 
@@ -84,6 +99,9 @@ An online payment provider (VNPay, MoMo, Stripe…) would hook in after `placeOr
 
 - `npm run dev` / `npm run build` / `npm run start` / `npm run lint`
 - `node scripts/gen-assets.mjs` — regenerates the placeholder imagery
+- `npm test` — unit tests (Vitest, `tests/`): business rules, ledger, permissions, row deltas. Set `TEST_DATABASE_URL` to a **throwaway** PostgreSQL database to also run the database tests (`tests/db.test.ts`: migration, concurrency, change feed, users and sessions); they drop every table in it.
+- `npm run typecheck`
+- CI (`.github/workflows/ci.yml`) runs lint, typecheck, all tests against PostgreSQL 16, and the build on every push and pull request.
 - `node scripts/smoke-test.mjs` — Playwright smoke test of the golden paths (add to cart, cart drawer, quantity stepper, VI locale, mobile menu); requires `npm install --no-save playwright` first, not part of the build
 
 ## Deploying

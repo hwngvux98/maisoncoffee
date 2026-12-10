@@ -2,25 +2,37 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
-import { applyCommand, type Command } from "./commands";
+import { applyCommand, withDefaults, type Command } from "./commands";
 import { seedData } from "./seed";
 import { todayISO } from "./format";
-import { erpVersion, loadErp, runCommand } from "@/app/admin/erp-actions";
+import { erpChanges, loadErp, runCommand } from "@/app/admin/erp-actions";
+import { applyDelta, type Delta } from "./delta";
+import { canView, type Role, type Section } from "./permissions";
 import type { ErpData } from "./types";
 
 export const ERP_STORAGE_KEY = "maison-erp-v1";
 
 /**
  * "remote": shared PostgreSQL database (DATABASE_URL set on the server) —
- *           every change is a Server Action; other users' changes are pulled
- *           by polling the version number.
+ *           every change is a Server Action that returns only the rows it
+ *           changed; other users' changes are pulled by polling for rows
+ *           changed since the version this browser holds.
  * "local":  no database configured — data lives in this browser only.
  */
 export type ErpMode = "local" | "remote";
 
 export type ExecResult = { ok: true; createdId?: string } | { ok: false; error: string };
 
+/** The signed-in user, as the UI needs it (the server re-checks everything). */
+export interface ErpUser {
+  name: string;
+  email: string;
+  role: Role;
+  legacy: boolean;
+}
+
 interface ErpState {
+  user: ErpUser | null;
   mode: ErpMode;
   data: ErpData | null;
   version: number;
@@ -34,6 +46,7 @@ interface ErpState {
 export const useErp = create<ErpState>()(
   persist(
     (): ErpState => ({
+      user: null,
       mode: "local",
       data: null,
       version: 0,
@@ -66,12 +79,22 @@ export function useData(): ErpData {
   return data;
 }
 
+/** The signed-in user's role ("admin" in browser-only mode). */
+export function useRole(): Role {
+  return useErp((s) => s.user?.role ?? "admin");
+}
+
+export function useCan(section: Section): boolean {
+  return canView(useRole(), section);
+}
+
 /** Load data for the given mode. Called once by the admin shell. */
-export async function initErp(mode: ErpMode): Promise<void> {
-  useErp.setState({ mode, loadError: null });
+export async function initErp(mode: ErpMode, user: ErpUser | null): Promise<void> {
+  useErp.setState({ mode, user, loadError: null });
   if (mode === "local") {
     await useErp.persist.rehydrate();
-    if (!useErp.getState().data) useErp.setState({ data: seedData(todayISO()) });
+    const saved = useErp.getState().data;
+    useErp.setState({ data: saved ? withDefaults(saved) : seedData(todayISO()) });
     useErp.setState({ hydrated: true });
     return;
   }
@@ -83,19 +106,34 @@ export async function initErp(mode: ErpMode): Promise<void> {
   }
 }
 
-/** Pull other users' changes if the server has a newer version. */
+/** Pull other users' changes (only the rows that changed) if the server has a newer version. */
 export async function syncErp(): Promise<void> {
   const s = useErp.getState();
   if (s.mode !== "remote" || s.saving || !s.hydrated) return;
   try {
-    const v = await erpVersion();
-    if (v !== useErp.getState().version && !useErp.getState().saving) {
-      const { version, data } = await loadErp();
-      useErp.setState({ data, version });
+    const r = await erpChanges(s.version);
+    const now = useErp.getState();
+    // Skip if a save started meanwhile or someone already moved our version.
+    if (r && !now.saving && now.version === s.version && now.data) {
+      useErp.setState({ data: applyDelta(now.data, r.delta), version: r.version });
     }
     useErp.setState({ lastSyncedAt: Date.now() });
   } catch {
     // transient network error: the next poll retries
+  }
+}
+
+/** Merge a delta the server returned for one of our own changes. */
+export function applyServerResult(version: number, delta: Delta) {
+  const s = useErp.getState();
+  if (!s.data) return;
+  const data = applyDelta(s.data, delta);
+  if (delta.full || version === s.version + 1) {
+    useErp.setState({ data, version, lastSyncedAt: Date.now() });
+  } else {
+    // Others changed data in between: show our change now, fetch theirs (and ours again) from our old version.
+    useErp.setState({ data });
+    void syncErp();
   }
 }
 
@@ -124,7 +162,8 @@ export async function exec(cmd: Command): Promise<ExecResult> {
       void syncErp();
       return r;
     }
-    useErp.setState({ data: r.data, version: r.version, saving: false, lastSyncedAt: Date.now() });
+    useErp.setState({ saving: false });
+    applyServerResult(r.version, r.delta);
     return { ok: true, createdId: r.createdId };
   } catch {
     useErp.setState({ saving: false });

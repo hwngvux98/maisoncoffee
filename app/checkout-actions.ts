@@ -4,7 +4,8 @@ import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { Resend } from "resend";
 import { z } from "zod";
-import { dbConfigured, executeCommand } from "@/lib/erp/db";
+import { dbConfigured, executeCommand, readState } from "@/lib/erp/db";
+import type { Order } from "@/lib/erp/types";
 import { orderTotals, storeSettings } from "@/lib/erp/ops";
 import { CATALOG_TAG } from "@/lib/storefront/catalog";
 import { CONTACT_EMAIL, emailFrom } from "@/lib/site";
@@ -74,7 +75,7 @@ export async function placeOrder(raw: PlaceOrderInput): Promise<PlaceOrderResult
           expectedTotal: input.expectedTotal,
         },
       },
-      "Website"
+      { name: "Website", role: "system" }
     );
   } catch (e) {
     console.error("[checkout] could not place order", e);
@@ -89,11 +90,11 @@ export async function placeOrder(raw: PlaceOrderInput): Promise<PlaceOrderResult
     return { ok: false, error: "generic" };
   }
 
-  const data = outcome.data;
-  const order = data.orders.find((o) => o.id === outcome.createdId);
+  const order = (outcome.delta.upsert.orders as Order[] | undefined)?.find((o) => o.id === outcome.createdId);
   if (!order) return { ok: false, error: "generic" };
   const t = orderTotals(order);
-  const settings = storeSettings(data);
+  // Served from this instance's memory: the command above just cached the new version.
+  const settings = storeSettings((await readState()).data);
 
   // Stock and availability changed: refresh the storefront's cached catalog.
   revalidateTag(CATALOG_TAG, "max");

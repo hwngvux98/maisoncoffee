@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
-import { useData } from "@/lib/erp/store";
+import { useCan, useData } from "@/lib/erp/store";
 import { buildJournal, profitAndLoss } from "@/lib/erp/ledger";
 import { addMonths, dateVN, endOfMonth, money, moneyShort, monthLabel, qty, startOfMonth, todayISO } from "@/lib/erp/format";
 import { CHANNELS, ORDER_STATUS } from "@/lib/erp/labels";
@@ -27,6 +27,7 @@ function pctChange(cur: number, prev: number) {
 
 export function DashboardView() {
   const data = useData();
+  const finance = useCan("finance");
   const today = todayISO();
   const m = useMemo(() => {
     const rows = orderRows(data);
@@ -86,11 +87,11 @@ export function DashboardView() {
           sub={revChange === null ? "—" : `${revChange >= 0 ? "▲" : "▼"} ${Math.abs(revChange).toFixed(1)}% so với cùng kỳ tháng trước`}
           tone={revChange !== null && revChange < 0 ? "warn" : "good"}
         />
-        <Stat label="Lợi nhuận gộp" value={moneyShort(m.pl.grossProfit)} sub={`Biên gộp ${margin.toFixed(1)}%`} />
-        <Stat label="Lợi nhuận ròng tháng" value={moneyShort(m.pl.netProfit)} tone={m.pl.netProfit < 0 ? "bad" : "good"} sub={m.pl.netProfit < 0 ? "Đang lỗ" : "Sau chi phí"} />
+        {finance && <Stat label="Lợi nhuận gộp" value={moneyShort(m.pl.grossProfit)} sub={`Biên gộp ${margin.toFixed(1)}%`} />}
+        {finance && <Stat label="Lợi nhuận ròng tháng" value={moneyShort(m.pl.netProfit)} tone={m.pl.netProfit < 0 ? "bad" : "good"} sub={m.pl.netProfit < 0 ? "Đang lỗ" : "Sau chi phí"} />}
         <Stat label="Đơn hàng tháng" value={m.monthOrders.length} sub={`${m.pending.length} đơn cần xử lý`} tone={m.pending.length ? "warn" : undefined} />
-        <Stat label="Tiền hiện có" value={moneyShort(m.cash)} sub="Tiền mặt + ngân hàng + ví" />
-        <Stat label="Phải thu / Phải trả" value={`${moneyShort(m.ar)} / ${moneyShort(m.ap)}`} sub="Công nợ khách / NCC" />
+        {finance && <Stat label="Tiền hiện có" value={moneyShort(m.cash)} sub="Tiền mặt + ngân hàng + ví" />}
+        {finance && <Stat label="Phải thu / Phải trả" value={`${moneyShort(m.ar)} / ${moneyShort(m.ap)}`} sub="Công nợ khách / NCC" />}
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">

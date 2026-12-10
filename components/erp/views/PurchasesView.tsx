@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useData } from "@/lib/erp/store";
+import { useData, useRole } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
 import { PURCHASE_STATUS } from "@/lib/erp/labels";
 import { purchaseRows, type PurchaseRow } from "@/lib/erp/selectors";
@@ -17,6 +17,7 @@ type Tab = "purchases" | "suppliers";
 
 export function PurchasesView() {
   const data = useData();
+  const role = useRole();
   const [tab, setTab] = useState<Tab>("purchases");
   const [status, setStatus] = useState<PurchaseStatus | "">("");
   const [newOpen, setNewOpen] = useState(false);
@@ -100,7 +101,7 @@ export function PurchasesView() {
                           {r.purchase.status === "ordered" && (
                             <Button size="sm" onClick={() => act({ type: "receivePurchase", id: r.purchase.id, date: todayISO() }, `Đã nhập kho ${r.purchase.code}.`)}>Nhập kho</Button>
                           )}
-                          {r.purchase.status !== "cancelled" && r.due > 0 && <Button size="sm" variant="primary" onClick={() => setPay(r)}>Thanh toán</Button>}
+                          {r.purchase.status !== "cancelled" && r.due > 0 && role !== "production" && <Button size="sm" variant="primary" onClick={() => setPay(r)}>Thanh toán</Button>}
                         </div>
                       </td>
                     </tr>

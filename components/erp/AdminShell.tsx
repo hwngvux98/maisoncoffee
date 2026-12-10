@@ -10,10 +10,12 @@ import {
   HardDrive,
   RefreshCw,
   ExternalLink,
+  Factory,
   LayoutDashboard,
   LogOut,
   Menu,
   Settings,
+  UserRound,
   ShoppingCart,
   Truck,
   Users,
@@ -21,24 +23,26 @@ import {
   Warehouse,
   X,
 } from "lucide-react";
-import { initErp, syncErp, useErp, type ErpMode } from "@/lib/erp/store";
+import { initErp, syncErp, useErp, type ErpMode, type ErpUser } from "@/lib/erp/store";
+import { canView, ROLES, type Section } from "@/lib/erp/permissions";
 import { logout } from "@/app/admin/actions";
 import { Toaster, cx } from "./ui";
 
-const NAV = [
-  { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
-  { href: "/admin/orders", label: "Đơn hàng", icon: ShoppingCart },
-  { href: "/admin/customers", label: "Khách hàng", icon: Users },
-  { href: "/admin/inventory", label: "Kho & sản xuất", icon: Warehouse },
-  { href: "/admin/purchases", label: "Mua hàng", icon: Truck },
-  { href: "/admin/finance", label: "Tài chính", icon: Wallet },
-  { href: "/admin/accounting", label: "Kế toán", icon: BookOpen },
-  { href: "/admin/settings", label: "Cài đặt", icon: Settings },
+const NAV: { href: string; label: string; icon: typeof LayoutDashboard; section: Section }[] = [
+  { href: "/admin", label: "Tổng quan", icon: LayoutDashboard, section: "dashboard" },
+  { href: "/admin/orders", label: "Đơn hàng", icon: ShoppingCart, section: "orders" },
+  { href: "/admin/customers", label: "Khách hàng", icon: Users, section: "customers" },
+  { href: "/admin/inventory", label: "Kho", icon: Warehouse, section: "inventory" },
+  { href: "/admin/production", label: "Sản xuất & QC", icon: Factory, section: "production" },
+  { href: "/admin/purchases", label: "Mua hàng", icon: Truck, section: "purchases" },
+  { href: "/admin/finance", label: "Tài chính", icon: Wallet, section: "finance" },
+  { href: "/admin/accounting", label: "Kế toán", icon: BookOpen, section: "accounting" },
+  { href: "/admin/settings", label: "Cài đặt", icon: Settings, section: "settings" },
 ];
 
 const POLL_MS = 15_000;
 
-export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpMode }) {
+export function AdminShell({ children, mode, user }: { children: ReactNode; mode: ErpMode; user: ErpUser }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const hydrated = useErp((s) => s.hydrated);
@@ -47,7 +51,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
   const loadError = useErp((s) => s.loadError);
 
   useEffect(() => {
-    void initErp(mode);
+    void initErp(mode, user);
     if (mode !== "remote") return;
     // Pick up other users' changes: poll while visible, and on focus.
     const timer = window.setInterval(() => {
@@ -59,7 +63,9 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [mode]);
+    // The user object is rebuilt on every server render; its fields are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, user.role, user.email, user.name]);
 
   const [lastPath, setLastPath] = useState(pathname);
   if (pathname !== lastPath) {
@@ -72,7 +78,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-0.5 px-3 py-4">
-      {NAV.map(({ href, label, icon: Icon }) => (
+      {NAV.filter((n) => canView(user.role, n.section)).map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}
@@ -92,6 +98,19 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
       ))}
       <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">
         <SyncStatus />
+        <Link
+          href="/admin/account"
+          className={cx(
+            "flex items-center gap-3 rounded-lg px-3 py-2 text-sm",
+            isActive("/admin/account") ? "bg-cream-050 text-green-900" : "text-cream-100/85 hover:bg-white/10 hover:text-cream-050"
+          )}
+        >
+          <UserRound size={18} strokeWidth={1.8} />
+          <span className="min-w-0 leading-tight">
+            <span className="block truncate">{user.name}</span>
+            <span className="block text-[11px] opacity-70">{ROLES[user.role].label}</span>
+          </span>
+        </Link>
         <Link href="/" target="_blank" className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-cream-100/70 hover:bg-white/10 hover:text-cream-050">
           <ExternalLink size={18} strokeWidth={1.8} />
           Xem website
@@ -156,7 +175,7 @@ export function AdminShell({ children, mode }: { children: ReactNode; mode: ErpM
           <div className="mx-auto max-w-md py-24 text-center text-sm">
             <p className="mb-3 text-flag-red">{loadError}</p>
             <div className="flex justify-center gap-2">
-              <button type="button" onClick={() => void initErp(mode)} className="rounded-lg border border-line-strong bg-white px-4 py-2 font-medium">Thử lại</button>
+              <button type="button" onClick={() => void initErp(mode, user)} className="rounded-lg border border-line-strong bg-white px-4 py-2 font-medium">Thử lại</button>
               <Link href="/admin/login" className="rounded-lg bg-green-700 px-4 py-2 font-medium text-cream-050">Đăng nhập lại</Link>
             </div>
           </div>

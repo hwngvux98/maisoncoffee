@@ -18,6 +18,7 @@ export const CHART_OF_ACCOUNTS: LedgerAccount[] = [
   { code: "112", name: "Tiền gửi ngân hàng / ví điện tử", type: "asset" },
   { code: "131", name: "Phải thu của khách hàng", type: "asset" },
   { code: "152", name: "Nguyên liệu, vật liệu", type: "asset" },
+  { code: "154", name: "Chi phí SXKD dở dang (cà phê rang chưa đóng gói)", type: "asset" },
   { code: "155", name: "Thành phẩm", type: "asset" },
   { code: "331", name: "Phải trả cho người bán", type: "liability" },
   { code: "3331", name: "Thuế GTGT phải nộp", type: "liability" },
@@ -35,7 +36,7 @@ export const ACCOUNT_NAME: Record<string, string> = Object.fromEntries(
 );
 
 export function inventoryAccount(kind: ItemKind): string {
-  return kind === "material" ? "152" : "155";
+  return kind === "material" ? "152" : kind === "semi" ? "154" : "155";
 }
 
 export function cashLedgerAccount(kind: CashAccountKind): string {
@@ -103,7 +104,13 @@ export function buildJournal(data: ErpData): JournalEntry[] {
 
   const customerName = new Map(data.customers.map((c) => [c.id, c.name]));
   for (const o of data.orders) {
-    if (!isPosted(o.status)) continue;
+    // A cancelled order that had been confirmed keeps its sale (on the order
+    // date) and gets a reversal on the cancellation date, so closed periods
+    // never change. Orders cancelled before this rule existed have no sale
+    // moves left and are skipped, as before.
+    const moves = movesByRef.get(o.id) ?? [];
+    const reversed = o.status === "cancelled" && moves.some((m) => m.kind === "sale");
+    if (!isPosted(o.status) && !reversed) continue;
     const t = orderTotals(o);
     push({
       id: `${o.id}-rev`,
@@ -125,6 +132,30 @@ export function buildJournal(data: ErpData): JournalEntry[] {
       total += Math.round(v);
     }
     push({ id: `${o.id}-cogs`, date: o.date, ref: o.code, description: "Giá vốn hàng bán", lines: [dr("632", total), ...lines] });
+
+    if (reversed) {
+      const at = o.cancelledAt ?? o.date;
+      push({
+        id: `${o.id}-rev-x`,
+        date: at,
+        ref: o.code,
+        description: `Hủy đơn — ${customerName.get(o.customerId) ?? ""}`,
+        lines: [dr("511", t.revenue), dr("3331", t.vat), cr("131", t.total)],
+      });
+      const back = new Map<string, number>();
+      for (const m of moves) {
+        if (m.kind !== "sale_reversal") continue;
+        const acc = inventoryAccount(itemKind.get(m.itemId) ?? "finished");
+        back.set(acc, (back.get(acc) ?? 0) + m.qty * m.unitCost);
+      }
+      let backTotal = 0;
+      const backLines: JournalLine[] = [];
+      for (const [acc, v] of back) {
+        backLines.push(dr(acc, Math.round(v)));
+        backTotal += Math.round(v);
+      }
+      push({ id: `${o.id}-cogs-x`, date: at, ref: o.code, description: "Hoàn kho do hủy đơn", lines: [...backLines, cr("632", backTotal)] });
+    }
   }
 
   const supplierName = new Map(data.suppliers.map((s) => [s.id, s.name]));
@@ -159,12 +190,13 @@ export function buildJournal(data: ErpData): JournalEntry[] {
     }
     const lines = [...consumed].map(([acc, v]) => cr(acc, Math.round(v)));
     const total = lines.reduce((s, l) => s + l.credit, 0);
+    const verb = b.stage === "roast" ? "Rang" : b.stage === "pack" ? "Đóng gói" : "Sản xuất";
     push({
       id: `${b.id}-mo`,
       date: b.date,
       ref: b.code,
-      description: `Sản xuất ${itemName.get(b.outputItemId) ?? ""}`,
-      lines: [dr("155", total), ...lines],
+      description: `${verb} ${itemName.get(b.outputItemId) ?? ""}`,
+      lines: [dr(inventoryAccount(itemKind.get(b.outputItemId) ?? "finished"), total), ...lines],
     });
   }
 

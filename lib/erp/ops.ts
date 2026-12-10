@@ -11,16 +11,25 @@ import type {
   ErpData,
   ISODate,
   Item,
+  Lot,
+  LotSource,
   Order,
   OrderLine,
   OrderStatus,
   Purchase,
   PurchaseLine,
+  ProductionBatch,
+  ProductionInput,
+  QcCheck,
+  QcMetrics,
+  QcStage,
+  QcStatus,
   StockMove,
   StoreSettings,
   Supplier,
   VoucherCategory,
 } from "./types";
+import { addDays } from "./format";
 
 let uidCounter = 0;
 export function uid(prefix: string): string {
@@ -34,6 +43,23 @@ export class ErpError extends Error {}
 
 function fail(message: string): never {
   throw new ErpError(message);
+}
+
+function dmy(date: ISODate): string {
+  return `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+}
+
+/**
+ * Refuse anything dated in a closed period (ErpData.lockedThrough). Closed
+ * months stay exactly as reported; corrections are booked in an open period.
+ */
+export function assertOpen(data: ErpData, date: ISODate, what = "Chứng từ") {
+  if (data.lockedThrough && date <= data.lockedThrough)
+    fail(`${what} ngày ${dmy(date)} thuộc kỳ đã khóa sổ (đến hết ${dmy(data.lockedThrough)}). Hãy ghi vào kỳ đang mở.`);
+}
+
+export function isLocked(data: ErpData, date: ISODate): boolean {
+  return Boolean(data.lockedThrough && date <= data.lockedThrough);
 }
 
 export function nextCode(
@@ -94,6 +120,157 @@ function fmtQty(n: number) {
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(n);
 }
 
+/* -------------------------------------------------------------------- lots */
+
+/** Key for stock that carries no lot (received before lot tracking was turned on). */
+export const NO_LOT = "";
+
+/** Quantity on hand per lot of one item (NO_LOT for stock without a lot). */
+export function lotBalances(data: ErpData, itemId: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of data.stockMoves) {
+    if (m.itemId !== itemId) continue;
+    const k = m.lotId ?? NO_LOT;
+    out.set(k, Math.round(((out.get(k) ?? 0) + m.qty) * 1000) / 1000);
+  }
+  return out;
+}
+
+/** A lot can be used in production or sold: passed QC and not expired on `date`. */
+export function lotUsable(lot: Lot, date: ISODate): boolean {
+  return lot.qcStatus === "passed" && (!lot.expiry || lot.expiry >= date);
+}
+
+/** First-expiry-first-out: earliest expiry, then oldest lot. */
+export function fefoOrder(a: Lot, b: Lot): number {
+  const ea = a.expiry ?? "9999-12-31";
+  const eb = b.expiry ?? "9999-12-31";
+  return ea < eb ? -1 : ea > eb ? 1 : a.date < b.date ? -1 : a.date > b.date ? 1 : a.code.localeCompare(b.code);
+}
+
+/**
+ * Units of an item that can be used or sold on `date`: everything for items
+ * without lot tracking; otherwise stock without a lot plus lots that passed QC
+ * and have not expired.
+ */
+export function usableQty(data: ErpData, itemId: string, date: ISODate): number {
+  const item = data.items.find((i) => i.id === itemId);
+  if (!item?.trackLots) return onHand(data, itemId);
+  const lots = new Map(data.lots.map((l) => [l.id, l]));
+  let total = 0;
+  for (const [lotId, q] of lotBalances(data, itemId)) {
+    if (q <= 0) continue;
+    const lot = lots.get(lotId);
+    if (lotId === NO_LOT || (lot && lotUsable(lot, date))) total += q;
+  }
+  return Math.round(total * 1000) / 1000;
+}
+
+export type Allocation = { lotId?: string; qty: number }[];
+
+/**
+ * Decide which lots `qty` units of an item come out of. Items without lot
+ * tracking come out as one untracked quantity. A chosen `lotId` must hold
+ * enough; otherwise stock without a lot goes first, then lots FEFO.
+ * `usableOnly` (production, sales) skips lots that are not "Đạt" or expired;
+ * write-offs (adjustments) may take any lot.
+ */
+export function allocateLots(
+  data: ErpData,
+  itemId: string,
+  qty: number,
+  date: ISODate,
+  opts: { lotId?: string; usableOnly: boolean }
+): Allocation {
+  const item = getItem(data, itemId);
+  if (!item.trackLots) {
+    assertStock(data, new Map([[itemId, qty]]));
+    return [{ qty }];
+  }
+  const balances = lotBalances(data, itemId);
+  if (opts.lotId) {
+    const lot = data.lots.find((l) => l.id === opts.lotId && l.itemId === itemId) ?? fail("Không tìm thấy lô của mặt hàng này.");
+    if (opts.usableOnly && !lotUsable(lot, date))
+      fail(lot.qcStatus !== "passed"
+        ? `Lô ${lot.code} chưa đạt QC (${QC_STATUS_TEXT[lot.qcStatus]}), không dùng được.`
+        : `Lô ${lot.code} đã hết hạn ngày ${dmy(lot.expiry!)}.`);
+    const have = balances.get(lot.id) ?? 0;
+    if (have < qty - 1e-9) fail(`Lô ${lot.code} chỉ còn ${fmtQty(have)} ${item.unit}, cần ${fmtQty(qty)} ${item.unit}.`);
+    return [{ lotId: lot.id, qty }];
+  }
+  const candidates = data.lots
+    .filter((l) => l.itemId === itemId && (balances.get(l.id) ?? 0) > 0 && (!opts.usableOnly || lotUsable(l, date)))
+    .sort(fefoOrder);
+  const out: Allocation = [];
+  let left = qty;
+  const loose = balances.get(NO_LOT) ?? 0;
+  if (loose > 0) {
+    const take = Math.min(loose, left);
+    out.push({ qty: take });
+    left = Math.round((left - take) * 1000) / 1000;
+  }
+  for (const l of candidates) {
+    if (left <= 1e-9) break;
+    const take = Math.min(balances.get(l.id) ?? 0, left);
+    out.push({ lotId: l.id, qty: take });
+    left = Math.round((left - take) * 1000) / 1000;
+  }
+  if (left > 1e-9) {
+    const usable = qty - left;
+    const total = onHand(data, itemId);
+    fail(
+      opts.usableOnly && total >= qty - 1e-9
+        ? `Không đủ hàng đạt QC còn hạn của "${item.name}": cần ${fmtQty(qty)} ${item.unit}, dùng được ${fmtQty(usable)} ${item.unit} (tổng tồn ${fmtQty(total)}, phần còn lại đang chờ/giữ QC, bị loại hoặc hết hạn).`
+        : `Không đủ tồn kho "${item.name}": cần ${fmtQty(qty)} ${item.unit}, còn ${fmtQty(opts.usableOnly ? usable : total)} ${item.unit}.`
+    );
+  }
+  return out;
+}
+
+const QC_STATUS_TEXT: Record<QcStatus, string> = {
+  pending: "chờ kiểm",
+  passed: "đạt",
+  hold: "đang giữ",
+  rejected: "bị loại",
+};
+
+/** Create a lot for an inbound quantity (only for items with lot tracking). */
+export function newLot(
+  data: ErpData,
+  input: { itemId: string; date: ISODate; source: LotSource; refId?: string; supplierId?: string; parents?: string[]; note?: string }
+): [ErpData, Lot] {
+  const item = getItem(data, input.itemId);
+  const n = (data.counters.LO ?? 0) + 1;
+  const code = `LO${input.date.slice(2, 4)}${input.date.slice(5, 7)}${input.date.slice(8, 10)}-${String(n).padStart(4, "0")}`;
+  const lot: Lot = {
+    id: uid("lot"),
+    code,
+    itemId: item.id,
+    date: input.date,
+    source: input.source,
+    qcStatus: item.requireQc ? "pending" : "passed",
+    note: input.note ?? "",
+  };
+  if (item.shelfLifeDays && item.shelfLifeDays > 0) lot.expiry = addDays(input.date, item.shelfLifeDays);
+  if (input.refId) lot.refId = input.refId;
+  if (input.supplierId) lot.supplierId = input.supplierId;
+  const parents = [...new Set((input.parents ?? []).filter(Boolean))];
+  if (parents.length) lot.parents = parents;
+  return [{ ...data, counters: { ...data.counters, LO: n }, lots: [...data.lots, lot] }, lot];
+}
+
+/** Stock-out moves for an allocation. */
+function issueMoves(
+  alloc: Allocation,
+  base: Omit<StockMove, "id" | "qty" | "lotId">
+): StockMove[] {
+  return alloc.map((a) => {
+    const m: StockMove = { ...base, id: uid("mv"), qty: -a.qty };
+    if (a.lotId) m.lotId = a.lotId;
+    return m;
+  });
+}
+
 /* ------------------------------------------------------------- master data */
 
 export function upsertItem(data: ErpData, input: Item): ErpData {
@@ -152,7 +329,9 @@ export function upsertSupplier(
 
 export function upsertCashAccount(data: ErpData, input: CashAccount): ErpData {
   if (!input.name.trim()) fail("Tên tài khoản không được để trống.");
-  const exists = data.cashAccounts.some((a) => a.id === input.id);
+  const existing = data.cashAccounts.find((a) => a.id === input.id);
+  const exists = Boolean(existing);
+  if ((existing?.openingBalance ?? 0) !== input.openingBalance) assertOpen(data, data.openingDate, "Số dư đầu kỳ");
   return {
     ...data,
     cashAccounts: exists
@@ -188,24 +367,46 @@ function postOrderStock(data: ErpData, order: Order): ErpData {
   const needs = new Map<string, number>();
   for (const l of order.lines) needs.set(l.itemId, (needs.get(l.itemId) ?? 0) + l.qty);
   assertStock(data, needs);
-  const moves: StockMove[] = [...needs].map(([itemId, qty]) => ({
-    id: uid("mv"),
-    date: order.date,
-    itemId,
-    qty: -qty,
-    unitCost: getItem(data, itemId).avgCost,
-    kind: "sale",
-    refId: order.id,
-    note: order.code,
-  }));
+  const moves: StockMove[] = [];
+  for (const [itemId, qty] of needs) {
+    // Only lots that passed QC and are within their expiry can be sold.
+    const alloc = allocateLots(data, itemId, qty, order.date, { usableOnly: true });
+    moves.push(...issueMoves(alloc, {
+      date: order.date,
+      itemId,
+      unitCost: getItem(data, itemId).avgCost,
+      kind: "sale",
+      refId: order.id,
+      note: order.code,
+    }));
+  }
   return { ...data, stockMoves: [...data.stockMoves, ...moves] };
 }
 
-function unpostOrderStock(data: ErpData, orderId: string): ErpData {
-  return {
-    ...data,
-    stockMoves: data.stockMoves.filter((m) => !(m.kind === "sale" && m.refId === orderId)),
-  };
+/**
+ * Return a cancelled order's goods to stock with new "sale_reversal" moves at
+ * the original cost, dated on the cancellation. The original "sale" moves are
+ * kept, so the stock card and the books show both the sale and its reversal.
+ */
+function reverseOrderStock(data: ErpData, order: Order, date: ISODate): ErpData {
+  const sales = data.stockMoves.filter((m) => m.kind === "sale" && m.refId === order.id);
+  let next = data;
+  const moves: StockMove[] = [];
+  for (const m of sales) {
+    next = { ...next, items: receiveInto(next, m.itemId, -m.qty, m.unitCost) };
+    moves.push({
+      id: uid("mv"),
+      date,
+      itemId: m.itemId,
+      qty: -m.qty,
+      unitCost: m.unitCost,
+      kind: "sale_reversal",
+      refId: order.id,
+      note: `Hủy ${order.code}`,
+      ...(m.lotId ? { lotId: m.lotId } : {}),
+    });
+  }
+  return { ...next, stockMoves: [...next.stockMoves, ...moves] };
 }
 
 export type OrderInput = Omit<Order, "id" | "code">;
@@ -213,6 +414,7 @@ export type OrderInput = Omit<Order, "id" | "code">;
 export function createOrder(data: ErpData, input: OrderInput): [ErpData, Order] {
   validateLines(input.lines);
   if (!data.customers.some((c) => c.id === input.customerId)) fail("Vui lòng chọn khách hàng.");
+  assertOpen(data, input.date, "Đơn hàng");
   const [code, counters] = nextCode(data, "DH");
   const order: Order = { ...input, id: uid("ord"), code };
   let next: ErpData = { ...data, counters, orders: [...data.orders, order] };
@@ -226,6 +428,10 @@ export function updateOrder(data: ErpData, id: string, patch: Partial<OrderInput
   const touchesLines = patch.lines || patch.date;
   if (touchesLines && existing.status !== "draft")
     fail("Chỉ sửa được sản phẩm/ngày khi đơn ở trạng thái Nháp.");
+  if (patch.date) assertOpen(data, patch.date, "Đơn hàng");
+  const FINANCIAL: (keyof OrderInput)[] = ["lines", "date", "discount", "shippingFee", "vatRate", "customerId"];
+  const touchesBooks = FINANCIAL.some((k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(existing[k]));
+  if (touchesBooks && isPosted(existing.status)) assertOpen(data, existing.date, "Đơn hàng");
   const updated: Order = { ...existing, ...patch };
   if (patch.lines) validateLines(updated.lines);
   const t = orderTotals(updated);
@@ -233,7 +439,12 @@ export function updateOrder(data: ErpData, id: string, patch: Partial<OrderInput
   return { ...data, orders: data.orders.map((o) => (o.id === id ? updated : o)) };
 }
 
-export function setOrderStatus(data: ErpData, id: string, status: OrderStatus): ErpData {
+/**
+ * Move an order through its lifecycle. `date` is when the change happens; it
+ * matters for cancelling a confirmed order, which is booked as a reversal on
+ * that date (defaults to the order date).
+ */
+export function setOrderStatus(data: ErpData, id: string, status: OrderStatus, date?: ISODate): ErpData {
   const order = data.orders.find((o) => o.id === id) ?? fail("Không tìm thấy đơn hàng.");
   if (order.status === status) return data;
   if (order.status === "cancelled") fail("Đơn đã hủy, không thể đổi trạng thái.");
@@ -245,11 +456,20 @@ export function setOrderStatus(data: ErpData, id: string, status: OrderStatus): 
   if (status === "cancelled" && orderPaid(data, id) > 0)
     fail("Đơn đã có phiếu thu. Hãy xóa phiếu thu (hoàn tiền) trước khi hủy đơn.");
   if (status === "draft" && wasPosted) fail("Không thể đưa đơn đã xác nhận về Nháp.");
-  if (!wasPosted && willPost) next = postOrderStock(next, { ...order, status });
-  if (wasPosted && !willPost) next = unpostOrderStock(next, id);
+  let cancelledAt: ISODate | undefined;
+  if (!wasPosted && willPost) {
+    assertOpen(data, order.date, "Đơn hàng");
+    next = postOrderStock(next, { ...order, status });
+  }
+  if (wasPosted && !willPost) {
+    cancelledAt = date ?? order.date;
+    if (cancelledAt < order.date) fail("Ngày hủy không được trước ngày đơn hàng.");
+    assertOpen(data, cancelledAt, "Ngày hủy đơn");
+    next = reverseOrderStock(next, order, cancelledAt);
+  }
   return {
     ...next,
-    orders: next.orders.map((o) => (o.id === id ? { ...o, status } : o)),
+    orders: next.orders.map((o) => (o.id === id ? { ...o, status, ...(cancelledAt ? { cancelledAt } : {}) } : o)),
   };
 }
 
@@ -298,10 +518,17 @@ export function createPurchase(
 export function receivePurchase(data: ErpData, id: string, date: ISODate): ErpData {
   const p = data.purchases.find((x) => x.id === id) ?? fail("Không tìm thấy phiếu nhập.");
   if (p.status !== "ordered") fail("Phiếu này đã nhập kho hoặc đã hủy.");
+  assertOpen(data, date, "Ngày nhập kho");
   let next = data;
   const moves: StockMove[] = [];
   for (const l of p.lines) {
     next = { ...next, items: receiveInto(next, l.itemId, l.qty, l.unitCost) };
+    let lotId: string | undefined;
+    if (getItem(next, l.itemId).trackLots) {
+      const [n2, lot] = newLot(next, { itemId: l.itemId, date, source: "purchase", refId: p.id, supplierId: p.supplierId, note: p.code });
+      next = n2;
+      lotId = lot.id;
+    }
     const move: StockMove = {
       id: uid("mv"),
       date,
@@ -311,6 +538,7 @@ export function receivePurchase(data: ErpData, id: string, date: ISODate): ErpDa
       kind: "purchase",
       refId: p.id,
       note: p.code,
+      ...(lotId ? { lotId } : {}),
     };
     moves.push(move);
     next = { ...next, stockMoves: [...next.stockMoves, move] };
@@ -335,79 +563,236 @@ export function cancelPurchase(data: ErpData, id: string): ErpData {
 
 /* -------------------------------------------------------------- production */
 
-export function createProduction(
+/** Take inputs out of stock (by lot where tracked) and value them at average cost. */
+function consumeInputs(
   data: ErpData,
-  input: { date: ISODate; outputItemId: string; qty: number; note: string }
-): ErpData {
+  needs: { itemId: string; qty: number; lotId?: string }[],
+  date: ISODate,
+  refId: string,
+  code: string
+): { inputs: ProductionInput[]; moves: StockMove[]; totalCost: number; parentLots: string[] } {
+  const merged = new Map<string, { qty: number; lotId?: string }>();
+  for (const n of needs) {
+    const prev = merged.get(n.itemId);
+    merged.set(n.itemId, { qty: Math.round(((prev?.qty ?? 0) + n.qty) * 1000) / 1000, lotId: n.lotId ?? prev?.lotId });
+  }
+  assertStock(data, new Map([...merged].map(([id, n]) => [id, n.qty])));
+  const inputs: ProductionInput[] = [];
+  const moves: StockMove[] = [];
+  const parentLots: string[] = [];
+  let totalCost = 0;
+  for (const [itemId, n] of merged) {
+    const cost = getItem(data, itemId).avgCost;
+    const alloc = allocateLots(data, itemId, n.qty, date, { lotId: n.lotId, usableOnly: true });
+    totalCost += cost * n.qty;
+    moves.push(...issueMoves(alloc, { date, itemId, unitCost: cost, kind: "production_out", refId, note: code }));
+    const lots = alloc.filter((a) => a.lotId).map((a) => ({ lotId: a.lotId!, qty: a.qty }));
+    parentLots.push(...lots.map((l) => l.lotId));
+    inputs.push(lots.length ? { itemId, qty: n.qty, lots } : { itemId, qty: n.qty });
+  }
+  return { inputs, moves, totalCost: round(totalCost), parentLots };
+}
+
+/** Put a production output into stock (a new lot when the item is tracked). */
+function receiveOutput(
+  data: ErpData,
+  out: Item,
+  qty: number,
+  unitCost: number,
+  date: ISODate,
+  source: LotSource,
+  refId: string,
+  code: string,
+  parents: string[]
+): [ErpData, StockMove, Lot | undefined] {
+  let next: ErpData = { ...data, items: receiveInto(data, out.id, qty, unitCost) };
+  let lot: Lot | undefined;
+  if (out.trackLots) [next, lot] = newLot(next, { itemId: out.id, date, source, refId, parents, note: code });
+  const move: StockMove = { id: uid("mv"), date, itemId: out.id, qty, unitCost, kind: "production_in", refId, note: code };
+  if (lot) move.lotId = lot.id;
+  return [next, move, lot];
+}
+
+export interface PackInput {
+  date: ISODate;
+  outputItemId: string;
+  qty: number;
+  note: string;
+  /** Lot to take for an input item (itemId → lotId); others are picked FEFO. */
+  inputLots?: Record<string, string>;
+}
+
+/**
+ * Packing / production by bill of materials: roasted coffee (or, for older
+ * BOMs, green coffee) and packaging become a finished SKU. Inputs with lot
+ * tracking must come from lots that passed QC; the output gets its own lot
+ * linked to them.
+ */
+export function createProduction(data: ErpData, input: PackInput): ErpData {
   const out = getItem(data, input.outputItemId);
-  if (out.kind !== "finished") fail("Chỉ sản xuất được thành phẩm.");
+  if (out.kind !== "finished") fail("Chỉ đóng gói/sản xuất được thành phẩm.");
   if (!out.bom || out.bom.length === 0) fail(`"${out.name}" chưa có định mức nguyên vật liệu (BOM).`);
   if (!(input.qty > 0)) fail("Số lượng sản xuất phải lớn hơn 0.");
-  const inputs = out.bom.map((b) => ({ itemId: b.itemId, qty: Math.round(b.qty * input.qty * 1000) / 1000 }));
-  assertStock(data, new Map(inputs.map((i) => [i.itemId, i.qty])));
+  assertOpen(data, input.date, "Lệnh sản xuất");
   const [code, counters] = nextCode(data, "SX");
   const id = uid("mo");
-  let totalCost = 0;
-  const moves: StockMove[] = inputs.map((i) => {
-    const cost = getItem(data, i.itemId).avgCost;
-    totalCost += cost * i.qty;
-    return {
-      id: uid("mv"),
-      date: input.date,
-      itemId: i.itemId,
-      qty: -i.qty,
-      unitCost: cost,
-      kind: "production_out",
-      refId: id,
-      note: code,
-    };
-  });
-  totalCost = round(totalCost);
-  const unitCost = totalCost / input.qty;
-  const items = receiveInto(data, out.id, input.qty, unitCost);
-  moves.push({
-    id: uid("mv"),
-    date: input.date,
-    itemId: out.id,
-    qty: input.qty,
-    unitCost,
-    kind: "production_in",
-    refId: id,
-    note: code,
-  });
-  return {
-    ...data,
-    counters,
-    items,
-    stockMoves: [...data.stockMoves, ...moves],
-    production: [
-      ...data.production,
-      { id, code, date: input.date, outputItemId: out.id, qty: input.qty, inputs, totalCost, note: input.note },
-    ],
+  const needs = out.bom.map((b) => ({
+    itemId: b.itemId,
+    qty: Math.round(b.qty * input.qty * 1000) / 1000,
+    lotId: input.inputLots?.[b.itemId] || undefined,
+  }));
+  const used = consumeInputs(data, needs, input.date, id, code);
+  const unitCost = used.totalCost / input.qty;
+  const [next, move, lot] = receiveOutput({ ...data, counters }, out, input.qty, unitCost, input.date, "pack", id, code, used.parentLots);
+  const batch: ProductionBatch = {
+    id, code, date: input.date, stage: "pack", outputItemId: out.id, qty: input.qty,
+    inputs: used.inputs, totalCost: used.totalCost, note: input.note,
   };
+  if (lot) batch.outputLotId = lot.id;
+  return {
+    ...next,
+    stockMoves: [...next.stockMoves, ...used.moves, move],
+    production: [...next.production, batch],
+  };
+}
+
+export interface RoastInput {
+  date: ISODate;
+  /** Green coffee item and lot (empty = FEFO). */
+  inputItemId: string;
+  lotId?: string;
+  kgIn: number;
+  /** Roasted bulk item and the weight actually weighed out of the roaster. */
+  outputItemId: string;
+  kgOut: number;
+  machine: string;
+  profile: string;
+  roaster: string;
+  note: string;
+}
+
+/**
+ * A roast batch: green coffee in, roasted coffee out at the actual weighed
+ * yield. The whole cost of the green coffee moves to the roasted lot, so the
+ * roast loss raises its unit cost (giá thành) instead of disappearing.
+ */
+export function createRoast(data: ErpData, input: RoastInput): [ErpData, ProductionBatch] {
+  const green = getItem(data, input.inputItemId);
+  const out = getItem(data, input.outputItemId);
+  if (green.kind !== "material") fail("Đầu vào mẻ rang phải là nguyên liệu (cà phê nhân).");
+  if (out.kind !== "semi") fail("Đầu ra mẻ rang phải là bán thành phẩm (cà phê rang mộc).");
+  if (!(input.kgIn > 0)) fail("Khối lượng nhân xanh đưa vào phải lớn hơn 0.");
+  if (!(input.kgOut > 0)) fail("Khối lượng cà phê rang thu được phải lớn hơn 0.");
+  if (input.kgOut >= input.kgIn) fail("Khối lượng sau rang phải nhỏ hơn khối lượng nhân xanh đưa vào.");
+  const lossPct = Math.round((1 - input.kgOut / input.kgIn) * 10000) / 100;
+  if (lossPct > 35) fail(`Hao hụt ${lossPct}% bất thường (thường 12–20%). Kiểm tra lại số cân.`);
+  if (!input.roaster.trim()) fail("Vui lòng nhập người rang.");
+  assertOpen(data, input.date, "Mẻ rang");
+  const [code, counters] = nextCode(data, "MR");
+  const id = uid("mo");
+  const used = consumeInputs(data, [{ itemId: green.id, qty: input.kgIn, lotId: input.lotId || undefined }], input.date, id, code);
+  const unitCost = used.totalCost / input.kgOut;
+  const [next, move, lot] = receiveOutput({ ...data, counters }, out, input.kgOut, unitCost, input.date, "roast", id, code, used.parentLots);
+  const batch: ProductionBatch = {
+    id, code, date: input.date, stage: "roast", outputItemId: out.id, qty: input.kgOut,
+    inputs: used.inputs, totalCost: used.totalCost, note: input.note,
+    roast: {
+      machine: input.machine.trim(), profile: input.profile.trim(), roaster: input.roaster.trim(),
+      kgIn: input.kgIn, kgOut: input.kgOut, lossPct,
+    },
+  };
+  if (lot) batch.outputLotId = lot.id;
+  return [
+    { ...next, stockMoves: [...next.stockMoves, ...used.moves, move], production: [...next.production, batch] },
+    batch,
+  ];
+}
+
+/* ---------------------------------------------------------------------- QC */
+
+export const QC_STAGE_OF: Record<Item["kind"], QcStage> = { material: "green", semi: "roast", finished: "pack" };
+
+/**
+ * Record a QC inspection of a lot. The lot takes the result: only "Đạt"
+ * (passed) lots can be used in production or sold. A held lot can be
+ * inspected again; a rejected lot stays rejected (write it off with a stock
+ * adjustment).
+ */
+export function recordQc(
+  data: ErpData,
+  input: { date: ISODate; lotId: string; inspector: string; metrics: QcMetrics; result: QcCheck["result"]; note: string; stage?: QcStage }
+): [ErpData, QcCheck] {
+  const lot = data.lots.find((l) => l.id === input.lotId) ?? fail("Không tìm thấy lô.");
+  if (!["passed", "hold", "rejected"].includes(input.result)) fail("Kết quả QC không hợp lệ.");
+  if (!input.inspector.trim()) fail("Vui lòng nhập người kiểm tra.");
+  if (lot.qcStatus === "rejected") fail(`Lô ${lot.code} đã bị loại. Hãy xuất hủy bằng phiếu điều chỉnh kho.`);
+  if (input.date < lot.date) fail("Ngày kiểm không được trước ngày tạo lô.");
+  if (input.result !== "passed" && !input.note.trim()) fail("Vui lòng ghi lý do khi Giữ hoặc Loại lô.");
+  const item = getItem(data, lot.itemId);
+  const metrics: QcMetrics = {};
+  for (const [k, v] of Object.entries(input.metrics ?? {})) {
+    if (v === "" || v === null || v === undefined || (typeof v === "number" && !Number.isFinite(v))) continue;
+    metrics[k] = typeof v === "string" ? v.slice(0, 200) : v;
+  }
+  const [code, counters] = nextCode(data, "QC");
+  const check: QcCheck = {
+    id: uid("qc"),
+    code,
+    date: input.date,
+    lotId: lot.id,
+    stage: input.stage ?? QC_STAGE_OF[item.kind],
+    inspector: input.inspector.trim(),
+    metrics,
+    result: input.result,
+    note: input.note.trim(),
+  };
+  return [
+    {
+      ...data,
+      counters,
+      qcChecks: [...data.qcChecks, check],
+      lots: data.lots.map((l) => (l.id === lot.id ? { ...l, qcStatus: input.result } : l)),
+    },
+    check,
+  ];
 }
 
 /* ------------------------------------------------------------- adjustments */
 
 export function createAdjustment(
   data: ErpData,
-  input: { date: ISODate; itemId: string; qty: number; reason: string }
+  input: { date: ISODate; itemId: string; qty: number; reason: string; lotId?: string }
 ): ErpData {
   if (!input.qty) fail("Số lượng điều chỉnh phải khác 0.");
   if (!input.reason.trim()) fail("Vui lòng nhập lý do điều chỉnh.");
+  assertOpen(data, input.date, "Phiếu điều chỉnh");
   const item = getItem(data, input.itemId);
   if (input.qty < 0) assertStock(data, new Map([[item.id, -input.qty]]));
   const [code, counters] = nextCode(data, "DC");
   const id = uid("adj");
   const unitCost = item.avgCost;
+  const note = `${code} · ${input.reason}`;
+  let next: ErpData = { ...data, counters };
+  let moves: StockMove[];
+  if (input.qty < 0) {
+    // Write-offs may take any lot (including held or rejected ones).
+    const alloc = allocateLots(data, item.id, -input.qty, input.date, { lotId: input.lotId || undefined, usableOnly: false });
+    moves = issueMoves(alloc, { date: input.date, itemId: item.id, unitCost, kind: "adjust", refId: id, note });
+  } else {
+    let lotId = input.lotId || undefined;
+    if (lotId && !data.lots.some((l) => l.id === lotId && l.itemId === item.id)) fail("Không tìm thấy lô của mặt hàng này.");
+    if (!lotId && item.trackLots) {
+      const [n2, lot] = newLot(next, { itemId: item.id, date: input.date, source: "adjust", refId: id, note });
+      next = n2;
+      lotId = lot.id;
+    }
+    moves = [{ id: uid("mv"), date: input.date, itemId: item.id, qty: input.qty, unitCost, kind: "adjust", refId: id, note, ...(lotId ? { lotId } : {}) }];
+  }
+  const adj = { id, code, date: input.date, itemId: item.id, qty: input.qty, unitCost, reason: input.reason, ...(input.lotId ? { lotId: input.lotId } : {}) };
   return {
-    ...data,
-    counters,
-    adjustments: [...data.adjustments, { id, code, date: input.date, itemId: item.id, qty: input.qty, unitCost, reason: input.reason }],
-    stockMoves: [
-      ...data.stockMoves,
-      { id: uid("mv"), date: input.date, itemId: item.id, qty: input.qty, unitCost, kind: "adjust", refId: id, note: `${code} · ${input.reason}` },
-    ],
+    ...next,
+    adjustments: [...next.adjustments, adj],
+    stockMoves: [...next.stockMoves, ...moves],
   };
 }
 
@@ -429,6 +814,7 @@ export interface VoucherInput {
 export function createVoucher(data: ErpData, input: VoucherInput): [ErpData, CashVoucher] {
   if (!(input.amount > 0)) fail("Số tiền phải lớn hơn 0.");
   if (!data.cashAccounts.some((a) => a.id === input.accountId)) fail("Vui lòng chọn tài khoản tiền.");
+  assertOpen(data, input.date, "Phiếu thu/chi");
   if (input.refType === "order") {
     const order = data.orders.find((o) => o.id === input.refId) ?? fail("Không tìm thấy đơn hàng.");
     if (!isPosted(order.status)) fail("Chỉ thu tiền cho đơn đã xác nhận.");
@@ -473,12 +859,81 @@ export function createTransfer(
   };
 }
 
-export function deleteVoucher(data: ErpData, id: string): ErpData {
-  const v = data.vouchers.find((x) => x.id === id) ?? fail("Không tìm thấy phiếu.");
-  const ids = v.transferId
-    ? new Set(data.vouchers.filter((x) => x.transferId === v.transferId).map((x) => x.id))
-    : new Set([id]);
-  return { ...data, vouchers: data.vouchers.filter((x) => !ids.has(x.id)) };
+/**
+ * Cancel a voucher without deleting it: a reversing voucher (opposite
+ * direction, same account, category and reference) is booked on `date`, and
+ * the original is marked as voided. Cash balances, receivables/payables and
+ * the ledger net to zero, and the audit trail keeps both documents. Both
+ * halves of an internal transfer are reversed together.
+ */
+export function voidVoucher(
+  data: ErpData,
+  input: { id: string; date: ISODate; reason: string }
+): [ErpData, CashVoucher[]] {
+  const v = data.vouchers.find((x) => x.id === input.id) ?? fail("Không tìm thấy phiếu.");
+  if (v.reversalOf) fail("Đây là phiếu đảo của một phiếu đã hủy, không hủy được.");
+  if (v.voidedBy) fail(`Phiếu ${v.code} đã được hủy trước đó.`);
+  const reason = input.reason.trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy phiếu.");
+  if (input.date < v.date) fail("Ngày hủy không được trước ngày lập phiếu.");
+  assertOpen(data, input.date, "Ngày hủy phiếu");
+
+  const originals = v.transferId ? data.vouchers.filter((x) => x.transferId === v.transferId) : [v];
+  if (originals.some((o) => o.voidedBy)) fail("Phiếu chuyển tiền đối ứng đã được hủy trước đó.");
+  const transferId = v.transferId ? uid("tf") : undefined;
+  let counters = data.counters;
+  const reversals: CashVoucher[] = originals.map((o) => {
+    const direction = o.direction === "in" ? "out" : "in";
+    const [code, c] = nextCode({ ...data, counters }, direction === "in" ? "PT" : "PC");
+    counters = c;
+    const r: CashVoucher = {
+      id: uid("vc"),
+      code,
+      date: input.date,
+      direction,
+      accountId: o.accountId,
+      amount: o.amount,
+      category: o.category,
+      label: `Hủy phiếu ${o.code}`,
+      party: o.party,
+      note: reason,
+      reversalOf: o.id,
+    };
+    if (o.refType) {
+      r.refType = o.refType;
+      r.refId = o.refId;
+    }
+    if (transferId) r.transferId = transferId;
+    return r;
+  });
+  const byOriginal = new Map(reversals.map((r) => [r.reversalOf, r.id]));
+  return [
+    {
+      ...data,
+      counters,
+      vouchers: [
+        ...data.vouchers.map((x) => (byOriginal.has(x.id) ? { ...x, voidedBy: byOriginal.get(x.id), voidReason: reason } : x)),
+        ...reversals,
+      ],
+    },
+    reversals,
+  ];
+}
+
+/* ------------------------------------------------------------ period lock */
+
+/**
+ * Close the books up to and including `date` (null reopens everything).
+ * Only past days can be closed, so today's website orders keep flowing.
+ */
+export function setPeriodLock(data: ErpData, date: ISODate | null, today: ISODate): ErpData {
+  if (date && date >= today) fail("Chỉ khóa sổ được các ngày trước hôm nay.");
+  if (!date) {
+    const next = { ...data };
+    delete next.lockedThrough;
+    return next;
+  }
+  return { ...data, lockedThrough: date };
 }
 
 export function cashBalance(data: ErpData, accountId: string, upTo?: ISODate): number {
@@ -521,12 +976,16 @@ export function normalizePhone(raw: string): string {
   return d.replace(/\+/g, "");
 }
 
-/** Units of an item that can still be promised: on hand minus draft (unconfirmed) orders. */
-export function availableQty(data: ErpData, itemId: string): number {
+/**
+ * Units of an item that can still be promised on `date`: sellable stock (lots
+ * that passed QC and have not expired, for items with lot tracking) minus
+ * draft (unconfirmed) orders.
+ */
+export function availableQty(data: ErpData, itemId: string, date: ISODate): number {
   let reserved = 0;
   for (const o of data.orders)
     if (o.status === "draft") for (const l of o.lines) if (l.itemId === itemId) reserved += l.qty;
-  return Math.max(onHand(data, itemId) - reserved, 0);
+  return Math.max(usableQty(data, itemId, date) - reserved, 0);
 }
 
 export function shippingFor(settings: StoreSettings, subtotal: number): number {
@@ -566,7 +1025,7 @@ export function placeWebOrder(data: ErpData, input: WebOrderInput): [ErpData, Or
   for (const [slug, qty] of qtyBySlug) {
     const item = data.items.find((i) => i.productSlug === slug && i.kind === "finished");
     if (!item || !item.active) throw new StoreError("unavailable", slug);
-    if (!settings.allowBackorder && availableQty(data, item.id) < qty) throw new StoreError("out_of_stock", slug);
+    if (!settings.allowBackorder && availableQty(data, item.id, input.date) < qty) throw new StoreError("out_of_stock", slug);
     lines.push({ itemId: item.id, qty, price: item.price });
   }
 

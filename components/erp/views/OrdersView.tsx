@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download, Plus, Search } from "lucide-react";
-import { useData } from "@/lib/erp/store";
+import { useData, useRole } from "@/lib/erp/store";
 import { dateVN, money, moneyShort } from "@/lib/erp/format";
 import { CHANNELS, ORDER_STATUS } from "@/lib/erp/labels";
 import { orderRows, type PayStatus } from "@/lib/erp/selectors";
@@ -20,6 +20,7 @@ export const PAY_STATUS: Record<PayStatus, { label: string; tone: "neutral" | "w
 
 export function OrdersView() {
   const data = useData();
+  const role = useRole();
   const rows = useMemo(() => orderRows(data).sort((a, b) => (a.order.date === b.order.date ? b.order.code.localeCompare(a.order.code) : a.order.date < b.order.date ? 1 : -1)), [data]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<OrderStatus | "">("");
@@ -66,9 +67,11 @@ export function OrdersView() {
         actions={
           <>
             <Button onClick={exportCsv}><Download size={16} /> Xuất CSV</Button>
-            <Link href="/admin/orders/new" className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-700 px-4 text-sm font-medium text-cream-050 hover:bg-green-800">
-              <Plus size={16} /> Tạo đơn
-            </Link>
+            {(role === "admin" || role === "sales") && (
+              <Link href="/admin/orders/new" className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-700 px-4 text-sm font-medium text-cream-050 hover:bg-green-800">
+                <Plus size={16} /> Tạo đơn
+              </Link>
+            )}
           </>
         }
       />

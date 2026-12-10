@@ -1,8 +1,9 @@
 "use client";
 
+import { VoucherActions } from "../VoidVoucher";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRightLeft, Download, Minus, Plus, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Download, Minus, Plus } from "lucide-react";
 import { useData } from "@/lib/erp/store";
 import { addMonths, dateVN, daysBetween, money, moneyShort, monthLabel, todayISO } from "@/lib/erp/format";
 import { CASH_KINDS, EXPENSE_LABELS, VOUCHER_CATEGORIES } from "@/lib/erp/labels";
@@ -147,17 +148,10 @@ function CashBook() {
                   </td>
                   <td className={td}>{v.party || "—"}</td>
                   <td className={td}>{accounts.get(v.accountId)}</td>
-                  <td className={`${tdR} text-green-700`}>{v.direction === "in" ? money(v.amount) : ""}</td>
-                  <td className={`${tdR} text-flag-red`}>{v.direction === "out" ? money(v.amount) : ""}</td>
+                  <td className={`${tdR} text-green-700 ${v.voidedBy ? "line-through opacity-60" : ""}`}>{v.direction === "in" ? money(v.amount) : ""}</td>
+                  <td className={`${tdR} text-flag-red ${v.voidedBy ? "line-through opacity-60" : ""}`}>{v.direction === "out" ? money(v.amount) : ""}</td>
                   <td className={`${td} text-right`}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Xóa ${v.code}`}
-                      onClick={() => confirm(`Xóa phiếu ${v.code}${v.transferId ? " (và phiếu chuyển tiền đối ứng)" : ""}?`) && act({ type: "deleteVoucher", id: v.id }, "Đã xóa phiếu.")}
-                    >
-                      <Trash2 size={15} />
-                    </Button>
+                    <VoucherActions v={v} />
                   </td>
                 </tr>
               ))}

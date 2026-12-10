@@ -1,13 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
-import { orderTotals } from "@/lib/erp/ops";
+import { orderTotals, usableQty } from "@/lib/erp/ops";
 import { useData } from "@/lib/erp/store";
 import { money, qty, todayISO } from "@/lib/erp/format";
 import { CHANNELS, CUSTOMER_TYPES } from "@/lib/erp/labels";
-import { stockMap } from "@/lib/erp/selectors";
 import type { Order, OrderLine, SalesChannel } from "@/lib/erp/types";
 import { AccountSelect, CustomerModal } from "../forms";
 import { Button, Card, Field, NumberInput, PageHeader, act, inputClass, toastError } from "../ui";
@@ -16,10 +15,10 @@ export function OrderFormView({ order }: { order?: Order }) {
   const data = useData();
   const router = useRouter();
   const products = data.items.filter((i) => i.kind === "finished" && i.active);
-  const stock = useMemo(() => stockMap(data), [data]);
-
   const [customerId, setCustomerId] = useState(order?.customerId ?? data.customers[0]?.id ?? "");
   const [date, setDate] = useState(order?.date ?? todayISO());
+  // Sellable stock: for lot-tracked items only lots that passed QC and are within expiry on the order date.
+  const stock = new Map(products.map((p) => [p.id, usableQty(data, p.id, date)]));
   const [channel, setChannel] = useState<SalesChannel>(order?.channel ?? "website");
   const [lines, setLines] = useState<OrderLine[]>(order?.lines ?? (products[0] ? [{ itemId: products[0].id, qty: 1, price: products[0].price }] : []));
   const [discount, setDiscount] = useState(order?.discount ?? 0);
@@ -117,7 +116,7 @@ export function OrderFormView({ order }: { order?: Order }) {
                         </select>
                       )}
                     </Field>
-                    <Field label={`SL (tồn ${qty(have)})`} className="col-span-4 sm:col-span-2">
+                    <Field label={`SL (bán được ${qty(have)})`} className="col-span-4 sm:col-span-2">
                       {(id) => <NumberInput id={id} value={l.qty} min={0} step={1} onChange={(n) => setLine(i, { qty: n })} className={l.qty > have ? "border-flag-red" : ""} />}
                     </Field>
                     <Field label="Đơn giá" className="col-span-5 sm:col-span-2">
