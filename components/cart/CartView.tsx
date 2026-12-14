@@ -7,16 +7,16 @@ import { Trash2 } from "lucide-react";
 import { Container } from "@/components/Container";
 import { QuantityStepper } from "@/components/QuantityStepper";
 import { useCartStore, cartSubtotal } from "@/lib/cart-store";
-import { getProductBySlug } from "@/lib/products";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
-import { useCanBuy, useLivePrice, useStoreCatalog } from "@/components/StoreCatalogProvider";
+import { useCanBuy, useLivePrice, useProductCard, useStoreCatalog } from "@/components/StoreCatalogProvider";
 
 export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["cart"] }) {
   const items = useCartStore((state) => state.items);
   const setQuantity = useCartStore((state) => state.setQuantity);
   const removeItem = useCartStore((state) => state.removeItem);
   const priceOf = useLivePrice();
+  const productCard = useProductCard();
   const canBuy = useCanBuy();
   const catalog = useStoreCatalog();
   const onlineCheckout = Boolean(catalog?.online);
@@ -47,7 +47,7 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
         <div className="mt-10 grid gap-12 lg:grid-cols-[1fr_360px]">
           <ul className="divide-y divide-line border-y border-line">
             {items.map((line) => {
-              const product = getProductBySlug(line.slug);
+              const product = productCard(line.slug);
               if (!product) return null;
               return (
                 <li key={line.slug} className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center">

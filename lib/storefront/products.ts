@@ -1,6 +1,6 @@
 import "server-only";
-import { getProductBySlug, products, type Product } from "@/lib/products";
-import { getStoreCatalog, type StoreCatalog } from "./catalog";
+import type { Product } from "@/lib/products";
+import { getStoreCatalog, getWebProducts, type StoreCatalog } from "./catalog";
 
 /** A catalog product with live price and availability from the ERP. */
 export interface StoreProduct extends Product {
@@ -12,7 +12,9 @@ export interface StoreProduct extends Product {
 
 export function applyCatalog(product: Product, catalog: StoreCatalog | null): StoreProduct {
   const entry = catalog?.entries[product.slug];
-  if (!catalog || !entry) return { ...product, purchasable: true, hidden: false };
+  if (!catalog) return { ...product, purchasable: true, hidden: false };
+  // With the ERP, only products linked to an active stock item can be ordered.
+  if (!entry) return { ...product, purchasable: false, hidden: false };
   return {
     ...product,
     priceVnd: entry.price,
@@ -22,12 +24,13 @@ export function applyCatalog(product: Product, catalog: StoreCatalog | null): St
 }
 
 export async function getStoreProducts(): Promise<StoreProduct[]> {
-  const catalog = await getStoreCatalog();
+  const [catalog, products] = await Promise.all([getStoreCatalog(), getWebProducts()]);
   return products.map((p) => applyCatalog(p, catalog)).filter((p) => !p.hidden);
 }
 
 export async function getStoreProduct(slug: string): Promise<StoreProduct | undefined> {
-  const product = getProductBySlug(slug);
+  const [catalog, products] = await Promise.all([getStoreCatalog(), getWebProducts()]);
+  const product = products.find((p) => p.slug === slug);
   if (!product) return undefined;
-  return applyCatalog(product, await getStoreCatalog());
+  return applyCatalog(product, catalog);
 }

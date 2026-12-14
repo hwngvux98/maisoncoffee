@@ -34,6 +34,7 @@ import {
   type WebOrderInput,
 } from "./ops";
 import { blankData, seedData } from "./seed";
+import { defaultWebProducts, deleteWebProduct, reorderWebProducts, upsertWebProduct } from "./web";
 import { ORDER_STATUS } from "./labels";
 import type {
   CashAccount,
@@ -48,6 +49,7 @@ import type {
   QcMetrics,
   StoreSettings,
   Supplier,
+  WebProduct,
 } from "./types";
 
 type CustomerInput = Omit<Customer, "code" | "id" | "createdAt"> & Partial<Pick<Customer, "id" | "code" | "createdAt">>;
@@ -77,6 +79,10 @@ export type Command =
   | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
   | { type: "voidVoucher"; id: string; date: ISODate; reason: string }
   | { type: "setPeriodLock"; date: ISODate | null; today: ISODate }
+  /** `at`: when the edit was saved (ISO timestamp), shown in the product list. */
+  | { type: "upsertWebProduct"; product: WebProduct; at: string }
+  | { type: "deleteWebProduct"; id: string }
+  | { type: "reorderWebProducts"; ids: string[] }
   | { type: "reset"; kind: "demo" | "blank"; today: ISODate }
   | { type: "import"; data: ErpData };
 
@@ -87,6 +93,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createRoast", "recordQc", "createAdjustment",
   "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
+  "upsertWebProduct", "deleteWebProduct", "reorderWebProducts",
   "reset", "import",
 ]);
 
@@ -110,7 +117,13 @@ export function validateImport(data: unknown): ErpData {
 
 /** Fill collections added after a dataset was created (backups, local storage). */
 export function withDefaults(d: ErpData): ErpData {
-  return { ...d, lots: Array.isArray(d.lots) ? d.lots : [], qcChecks: Array.isArray(d.qcChecks) ? d.qcChecks : [] };
+  return {
+    ...d,
+    lots: Array.isArray(d.lots) ? d.lots : [],
+    qcChecks: Array.isArray(d.qcChecks) ? d.qcChecks : [],
+    // Backups from before Admin → Website get the products that shipped with the site.
+    webProducts: Array.isArray(d.webProducts) ? d.webProducts : defaultWebProducts(),
+  };
 }
 
 export function applyCommand(data: ErpData, cmd: Command): CommandResult {
@@ -216,6 +229,17 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
         data: setPeriodLock(data, cmd.date, cmd.today),
         summary: cmd.date ? `Khóa sổ đến hết ngày ${cmd.date.split("-").reverse().join("/")}` : "Mở khóa sổ toàn bộ",
       };
+    case "upsertWebProduct": {
+      const isNew = !data.webProducts?.some((p) => p.id === cmd.product?.id);
+      const [next, p] = upsertWebProduct(data, { ...cmd.product, updatedAt: String(cmd.at || "").slice(0, 30) || undefined });
+      return { data: next, createdId: p.id, summary: `${isNew ? "Thêm" : "Sửa"} sản phẩm website /shop/${p.slug} · ${p.name} ${p.variant}`.trim() };
+    }
+    case "deleteWebProduct": {
+      const [next, p] = deleteWebProduct(data, cmd.id);
+      return { data: next, summary: `Xóa sản phẩm website /shop/${p.slug} · ${p.name} ${p.variant}`.trim() };
+    }
+    case "reorderWebProducts":
+      return { data: reorderWebProducts(data, Array.isArray(cmd.ids) ? cmd.ids.map(String) : []), summary: "Sắp xếp lại sản phẩm website" };
     case "reset":
       return {
         data: cmd.kind === "demo" ? seedData(cmd.today) : blankData(cmd.today),

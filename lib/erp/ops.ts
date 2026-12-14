@@ -1025,6 +1025,9 @@ export function placeWebOrder(data: ErpData, input: WebOrderInput): [ErpData, Or
   for (const [slug, qty] of qtyBySlug) {
     const item = data.items.find((i) => i.productSlug === slug && i.kind === "finished");
     if (!item || !item.active) throw new StoreError("unavailable", slug);
+    // The page must also be on the website (Admin → Website) and published.
+    if (Array.isArray(data.webProducts) && !data.webProducts.some((w) => w.slug === slug && w.published))
+      throw new StoreError("unavailable", slug);
     if (!settings.allowBackorder && availableQty(data, item.id, input.date) < qty) throw new StoreError("out_of_stock", slug);
     lines.push({ itemId: item.id, qty, price: item.price });
   }

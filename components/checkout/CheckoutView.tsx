@@ -5,11 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { Container } from "@/components/Container";
-import { StoreCatalogProvider, useCanBuy, useLivePrice, useStoreCatalog } from "@/components/StoreCatalogProvider";
+import { StoreCatalogProvider, useCanBuy, useLivePrice, useProductCard, useStoreCatalog } from "@/components/StoreCatalogProvider";
 import { useRouter } from "next/navigation";
 import type { StoreCatalog } from "@/lib/storefront/catalog";
 import { cartSubtotal, useCartStore } from "@/lib/cart-store";
-import { getProductBySlug } from "@/lib/products";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { placeOrder, type PlaceOrderResult } from "@/app/checkout-actions";
@@ -42,6 +41,7 @@ function Checkout({ locale, dict, cartDict }: Props) {
   const clear = useCartStore((s) => s.clear);
   const catalog = useStoreCatalog();
   const priceOf = useLivePrice();
+  const productCard = useProductCard();
   const canBuy = useCanBuy();
 
   const [form, setForm] = useState({ name: "", phone: "", email: "", address: "", note: "", website: "" });
@@ -52,7 +52,7 @@ function Checkout({ locale, dict, cartDict }: Props) {
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const productName = (slug?: string) => {
-    const p = slug ? getProductBySlug(slug) : undefined;
+    const p = slug ? productCard(slug) : undefined;
     return p ? `${p.name} · ${p.variant}` : "";
   };
 
@@ -207,7 +207,7 @@ function Checkout({ locale, dict, cartDict }: Props) {
             </div>
             <ul className="mt-4 divide-y divide-line">
               {items.map((line) => {
-                const product = getProductBySlug(line.slug);
+                const product = productCard(line.slug);
                 if (!product) return null;
                 return (
                   <li key={line.slug} className="flex items-center gap-3 py-3">

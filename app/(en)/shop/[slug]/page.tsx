@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProductView } from "@/components/shop/ProductView";
-import { products } from "@/lib/products";
+import { getWebProducts } from "@/lib/storefront/catalog";
 import { getStoreProduct } from "@/lib/storefront/products";
 import { breadcrumbJsonLd, productJsonLd } from "@/lib/json-ld";
 import { formatVnd } from "@/lib/format";
 
-export function generateStaticParams() {
-  return products.map((product) => ({ slug: product.slug }));
+// Products added in Admin → Website after the build are rendered on first visit.
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return (await getWebProducts()).map((product) => ({ slug: product.slug }));
 }
 
 export async function generateMetadata({

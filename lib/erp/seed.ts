@@ -25,6 +25,7 @@ import {
   cashBalance,
 } from "./ops";
 import { addDays, addMonths, daysBetween, startOfMonth } from "./format";
+import { defaultWebProducts } from "./web";
 import type { Customer, CustomerType, ErpData, ISODate, Item, OrderLine, QcMetrics, SalesChannel } from "./types";
 
 function mulberry32(seed: number) {
@@ -60,6 +61,7 @@ export function emptyData(openingDate: ISODate): ErpData {
     vouchers: [],
     lots: [],
     qcChecks: [],
+    webProducts: [],
     counters: {},
   };
 }
@@ -116,6 +118,7 @@ export function blankData(today: ISODate): ErpData {
   return {
     ...d,
     items: BASE_ITEMS.map((i) => ({ ...i, avgCost: i.kind === "material" ? i.avgCost : 0 })),
+    webProducts: defaultWebProducts(),
     cashAccounts: [
       { id: "acc-cash", name: "Quỹ tiền mặt", kind: "cash", openingBalance: 0 },
       { id: "acc-bank", name: "Tài khoản ngân hàng", kind: "bank", openingBalance: 0 },

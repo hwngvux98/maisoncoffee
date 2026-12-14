@@ -323,5 +323,41 @@ export interface ErpData {
   vouchers: CashVoucher[];
   lots: Lot[];
   qcChecks: QcCheck[];
+  /** Products shown on the website (/shop), edited in Admin → Website. */
+  webProducts: WebProduct[];
   counters: Record<string, number>;
+}
+
+export type WebProductForm = "whole-bean" | "drip";
+
+export interface WebProductImage {
+  /** "/media/<id>.webp" (uploaded in the admin) or "/assets/…" (shipped with the site). */
+  src: string;
+  alt: string;
+}
+
+/**
+ * A product page on the website. The first image is the main one (cards,
+ * cart, social previews). Price and availability come from the ERP item linked
+ * to this slug (Item.productSlug) when there is one; priceVnd is used otherwise.
+ */
+export interface WebProduct {
+  id: string;
+  /** URL: /shop/<slug>. Lowercase letters, digits and hyphens. */
+  slug: string;
+  name: string;
+  variant: string;
+  priceVnd: number;
+  badge?: string;
+  form: WebProductForm;
+  images: WebProductImage[];
+  flavorNotes: string[];
+  spec: { farm: string; region: string; altitude: string; process: string; roast: string };
+  brewGuides: { title: string; body: string }[];
+  /** Hidden products keep their page data but are not listed or sold. */
+  published: boolean;
+  /** Position in the shop (ascending). */
+  sort: number;
+  updatedAt?: string;
+  updatedBy?: string;
 }

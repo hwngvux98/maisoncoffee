@@ -21,8 +21,7 @@ import {
   Users,
   Wallet,
   Warehouse,
-  X,
-} from "lucide-react";
+  X, Globe } from "lucide-react";
 import { initErp, syncErp, useErp, type ErpMode, type ErpUser } from "@/lib/erp/store";
 import { canView, ROLES, type Section } from "@/lib/erp/permissions";
 import { logout } from "@/app/admin/actions";
@@ -37,6 +36,7 @@ const NAV: { href: string; label: string; icon: typeof LayoutDashboard; section:
   { href: "/admin/purchases", label: "Mua hàng", icon: Truck, section: "purchases" },
   { href: "/admin/finance", label: "Tài chính", icon: Wallet, section: "finance" },
   { href: "/admin/accounting", label: "Kế toán", icon: BookOpen, section: "accounting" },
+  { href: "/admin/website", label: "Website", icon: Globe, section: "website" },
   { href: "/admin/settings", label: "Cài đặt", icon: Settings, section: "settings" },
 ];
 

@@ -10,7 +10,7 @@ import { ITEM_KINDS, MOVE_KINDS, QC_STATUS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
 import { downloadCsv } from "@/lib/erp/csv";
 import type { BomLine, Item, ItemKind, StockMoveKind } from "@/lib/erp/types";
-import { products as webProducts } from "@/lib/products";
+import { bySort } from "@/lib/erp/web";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
   act, inputClass, td, tdR, th, thR, useLimit,
@@ -371,11 +371,11 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
             {(id) => (
               <select id={id} className={inputClass} value={form.productSlug ?? ""} onChange={(e) => set("productSlug", e.target.value || undefined)}>
                 <option value="">Không bán online</option>
-                {webProducts.map((p) => {
+                {[...data.webProducts].sort(bySort).map((p) => {
                   const taken = data.items.find((x) => x.productSlug === p.slug && x.id !== form.id);
                   return (
                     <option key={p.slug} value={p.slug} disabled={Boolean(taken)}>
-                      {p.name} · {p.variant} (/shop/{p.slug}){taken ? ` — đã gắn với ${taken.sku}` : ""}
+                      {p.name} · {p.variant} (/shop/{p.slug}){p.published ? "" : " — đang ẩn"}{taken ? ` — đã gắn với ${taken.sku}` : ""}
                     </option>
                   );
                 })}
