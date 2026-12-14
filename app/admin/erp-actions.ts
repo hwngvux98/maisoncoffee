@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidateTag } from "next/cache";
+import { revalidateTag, updateTag } from "next/cache";
 import { CATALOG_TAG } from "@/lib/storefront/catalog";
 import { COMMAND_TYPES, type Command } from "@/lib/erp/commands";
 import {
@@ -21,6 +21,7 @@ import { canView, ROLES, type Role, type Section } from "@/lib/erp/permissions";
 import { actorOf, getSessionUser, type SessionUser } from "@/lib/erp/session";
 import { listUsers, saveUser, type SaveResult, type UserInfo, type UserInput } from "@/lib/erp/users";
 import type { ErpData } from "@/lib/erp/types";
+import { MediaError, saveMedia, type MediaInfo } from "@/lib/erp/media";
 
 /**
  * Server Functions are reachable by direct POST, so every one of them checks
@@ -63,12 +64,38 @@ export async function runCommand(cmd: Command): Promise<ExecOutcome> {
   if (!cmd || typeof cmd !== "object" || !COMMAND_TYPES.has(cmd.type)) return { ok: false, error: "Thao tác không hợp lệ." };
   try {
     const result = await executeCommand(cmd, actorOf(user));
-    // Prices, stock and store settings feed the website: refresh its cached catalog.
-    if (result.ok) revalidateTag(CATALOG_TAG, "max");
+    // Prices, stock, store settings and website products feed the website: refresh its cached
+    // catalog. Product edits expire it at once, so the editor sees the page as saved.
+    if (result.ok) {
+      if (WEB_COMMANDS.has(cmd.type)) updateTag(CATALOG_TAG);
+      else revalidateTag(CATALOG_TAG, "max");
+    }
     return result;
   } catch (e) {
     console.error("[erp] command failed", cmd.type, e);
     return { ok: false, error: "Lỗi máy chủ khi lưu dữ liệu. Vui lòng thử lại." };
+  }
+}
+
+const WEB_COMMANDS = new Set<Command["type"]>(["upsertWebProduct", "deleteWebProduct", "reorderWebProducts"]);
+
+/** Upload one product image (Admin → Website). Returns its URL, to be saved with the product. */
+export async function uploadWebImage(form: FormData): Promise<{ ok: true; media: MediaInfo } | { ok: false; error: string }> {
+  let user: SessionUser;
+  try {
+    user = await requireUser("website");
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  const file = form.get("file");
+  if (!(file instanceof Blob) || !file.size) return { ok: false, error: "Chưa chọn ảnh." };
+  try {
+    const media = await saveMedia(file, file instanceof File ? file.name : "", actorOf(user).name);
+    return { ok: true, media };
+  } catch (e) {
+    if (e instanceof MediaError) return { ok: false, error: e.message };
+    console.error("[erp] image upload failed", e);
+    return { ok: false, error: "Lỗi máy chủ khi lưu ảnh. Vui lòng thử lại." };
   }
 }
 

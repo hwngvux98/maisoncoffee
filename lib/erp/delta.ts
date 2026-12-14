@@ -23,6 +23,7 @@ export const COLLECTIONS = [
   "vouchers",
   "lots",
   "qcChecks",
+  "webProducts",
 ] as const;
 
 export type Collection = (typeof COLLECTIONS)[number];

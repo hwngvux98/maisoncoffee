@@ -16,6 +16,7 @@ const SECTION_LABELS: Record<Exclude<Section, "account">, string> = {
   finance: "Tài chính",
   accounting: "Kế toán",
   settings: "Cài đặt",
+  website: "Website",
 };
 
 export function AccountView({ name, email, role, legacy, database }: { name: string; email: string; role: Role; legacy: boolean; database: boolean }) {

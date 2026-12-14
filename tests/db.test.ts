@@ -139,6 +139,42 @@ d("database storage", () => {
     expect(merged.qcChecks.map((c) => c.lotId)).toEqual([lotId]);
   });
 
+  it("adds website products to a database created before them, and stores uploaded images", async () => {
+    await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, ADMIN);
+    // Pretend this database predates migration 005.
+    await admin.unsafe(`drop table erp_web_products; drop table erp_media; delete from erp_migrations where id = '005_web_products'`);
+    const before = await fresh();
+    expect(before.data.webProducts.map((p) => p.slug)).toContain("whole-bean-250g");
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_web_products where slug = 'premium-washed-1kg'`;
+    expect(n).toBe(1);
+
+    const wb = before.data.webProducts.find((p) => p.slug === "whole-bean-250g")!;
+    const r = await db.executeCommand(
+      { type: "upsertWebProduct", product: { ...wb, name: "Maison Specialty Honey" }, at: "2026-12-14T03:00:00Z" },
+      { name: "Lan", role: "sales" }
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.upsert.webProducts).toHaveLength(1);
+    const denied = await db.executeCommand({ type: "deleteWebProduct", id: wb.id }, { name: "Hà", role: "accountant" });
+    expect(denied.ok).toBe(false);
+    expect((await fresh()).data.webProducts.find((p) => p.id === wb.id)!.name).toBe("Maison Specialty Honey");
+
+    const media = await import("@/lib/erp/media");
+    const sharp = (await import("sharp")).default;
+    const png = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: "#2f6b3a" } }).png().toBuffer();
+    const saved = await media.saveMedia(new Blob([new Uint8Array(png)], { type: "image/png" }), "bag.png", "Lan");
+    expect(saved.src).toMatch(/^\/media\/[a-f0-9]{32}\.webp$/);
+    expect([saved.width, saved.height]).toEqual([2000, 1000]);
+    const again = await media.saveMedia(new Blob([new Uint8Array(png)], { type: "image/png" }), "bag.png", "Lan");
+    expect(again.id).toBe(saved.id);
+    const read = await media.readMedia(saved.id);
+    expect(read?.mime).toBe("image/webp");
+    expect(read!.bytes.subarray(8, 12).toString()).toBe("WEBP");
+    expect(await media.readMedia("../../etc/passwd")).toBeNull();
+    await expect(media.saveMedia(new Blob(["not an image"], { type: "image/png" }), "x.png", "Lan")).rejects.toThrow(/Không đọc được/);
+  });
+
   it("never oversells under concurrent changes", async () => {
     await db.executeCommand({ type: "createAdjustment", input: { date: "2026-12-10", itemId: "tp-wb250", qty: 10, reason: "Tồn đầu" } }, ADMIN);
     const results = await Promise.all(

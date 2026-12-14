@@ -28,7 +28,7 @@ export interface Product {
   image: string;
   imageAlt: string;
   images: readonly ProductImage[];
-  flavorNotes: readonly [string, string, string];
+  flavorNotes: readonly string[];
   spec: ProductSpec;
   brewGuides: readonly BrewGuide[];
 }

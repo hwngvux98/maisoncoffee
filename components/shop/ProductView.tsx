@@ -18,7 +18,9 @@ export async function ProductView({
   locale: Locale;
 }) {
   const dict = getDictionary(locale);
-  const crossSell = (await getStoreProducts()).filter((p) => p.slug !== product.slug).slice(0, 3);
+  const crossSell = (await getStoreProducts())
+    .filter((p) => p.slug !== product.slug)
+    .slice(0, 3);
 
   const specRows: { label: string; value: string }[] = [
     { label: dict.product.farmLabel, value: product.spec.farm },
@@ -87,33 +89,41 @@ export async function ProductView({
                 />
               </div>
 
-              <div className="mt-10">
-                <h2 className="eyebrow text-green-700">
-                  {dict.product.specTitle}
-                </h2>
-                <dl className="mt-4 divide-y divide-line border-y border-line">
-                  {specRows.map((row) => (
-                    <div
-                      key={row.label}
-                      className="flex justify-between gap-4 py-3"
-                    >
-                      <dt className="text-body-sm text-ink-500">{row.label}</dt>
-                      <dd className="text-body-sm font-medium text-ink-900">
-                        {row.value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-
-              <div className="mt-10">
-                <h2 className="eyebrow text-green-700">
-                  {dict.product.brewingTitle}
-                </h2>
-                <div className="mt-4">
-                  <BrewingAccordion guides={product.brewGuides} />
+              {specRows.some((row) => row.value.trim()) && (
+                <div className="mt-10">
+                  <h2 className="eyebrow text-green-700">
+                    {dict.product.specTitle}
+                  </h2>
+                  <dl className="mt-4 divide-y divide-line border-y border-line">
+                    {specRows
+                      .filter((row) => row.value.trim())
+                      .map((row) => (
+                        <div
+                          key={row.label}
+                          className="flex justify-between gap-4 py-3"
+                        >
+                          <dt className="text-body-sm text-ink-500">
+                            {row.label}
+                          </dt>
+                          <dd className="text-body-sm font-medium text-ink-900">
+                            {row.value}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
                 </div>
-              </div>
+              )}
+
+              {product.brewGuides.length > 0 && (
+                <div className="mt-10">
+                  <h2 className="eyebrow text-green-700">
+                    {dict.product.brewingTitle}
+                  </h2>
+                  <div className="mt-4">
+                    <BrewingAccordion guides={product.brewGuides} />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </Container>

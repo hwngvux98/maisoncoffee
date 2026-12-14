@@ -4,6 +4,8 @@ import { dbConfigured, readState } from "@/lib/erp/db";
 import { availableQty, storeSettings } from "@/lib/erp/ops";
 import { vnToday } from "@/lib/erp/format";
 import type { ErpData } from "@/lib/erp/types";
+import { toProduct, publishedProducts } from "@/lib/erp/web";
+import { products as staticProducts, type Product } from "@/lib/products";
 
 /** Cache tag for everything the website reads from the ERP. Revalidated after every ERP change. */
 export const CATALOG_TAG = "erp-catalog";
@@ -16,9 +18,22 @@ export interface CatalogEntry {
   available: number;
 }
 
+/** What the cart and checkout need to show a product line. */
+export interface ProductCard {
+  name: string;
+  variant: string;
+  image: string;
+  imageAlt: string;
+  priceVnd: number;
+  /** Listed on the website (Admin → Website). */
+  published: boolean;
+}
+
 /** What the website shows from the ERP — plain JSON so it can be passed to client components. */
 export interface StoreCatalog {
   entries: Record<string, CatalogEntry>;
+  /** Every website product by slug, hidden ones included (a cart may still hold them). */
+  cards: Record<string, ProductCard>;
   online: boolean;
   allowBackorder: boolean;
   shippingFee: number;
@@ -34,8 +49,14 @@ export function catalogFromData(data: ErpData): StoreCatalog {
     if (item.kind !== "finished" || !item.productSlug) continue;
     entries[item.productSlug] = { price: item.price, active: item.active, available: availableQty(data, item.id, today) };
   }
+  const cards: Record<string, ProductCard> = {};
+  for (const w of data.webProducts ?? []) {
+    const p = toProduct(w);
+    cards[w.slug] = { name: p.name, variant: p.variant, image: p.image, imageAlt: p.imageAlt, priceVnd: p.priceVnd, published: w.published };
+  }
   return {
     entries,
+    cards,
     online: settings.acceptOnlineOrders,
     allowBackorder: settings.allowBackorder,
     shippingFee: settings.shippingFee,
@@ -74,5 +95,30 @@ export async function getFreshStoreCatalog(): Promise<StoreCatalog | null> {
   } catch (e) {
     console.error("[storefront] could not read the ERP catalog", e);
     return null;
+  }
+}
+
+/** Published website products in shop order, from the ERP dataset. */
+export function productsFromData(data: ErpData): Product[] {
+  return publishedProducts(data).map(toProduct);
+}
+
+const cachedProducts = unstable_cache(
+  async () => productsFromData((await readState()).data),
+  ["erp-web-products-v1"],
+  { tags: [CATALOG_TAG], revalidate: 300 }
+);
+
+/**
+ * The products on the website: those edited in Admin → Website, or the static
+ * catalog (lib/products.ts) when the site runs without the ERP database.
+ */
+export async function getWebProducts(): Promise<Product[]> {
+  if (!dbConfigured()) return staticProducts;
+  try {
+    return await cachedProducts();
+  } catch (e) {
+    console.error("[storefront] could not read the website products", e);
+    return staticProducts;
   }
 }

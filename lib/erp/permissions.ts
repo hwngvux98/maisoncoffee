@@ -15,7 +15,7 @@ export const ROLES: Record<Role, { label: string; description: string }> = {
   },
   sales: {
     label: "Sale",
-    description: "Khách hàng, đơn hàng (tạo, xác nhận, giao, hủy), thu tiền đơn hàng, xem tồn kho.",
+    description: "Khách hàng, đơn hàng (tạo, xác nhận, giao, hủy), thu tiền đơn hàng, xem tồn kho, sửa sản phẩm trên website.",
   },
   accountant: {
     label: "Kế toán",
@@ -43,6 +43,7 @@ export type Section =
   | "finance"
   | "accounting"
   | "settings"
+  | "website"
   | "account";
 
 const ALL: Role[] = ["admin", "accountant", "sales", "production"];
@@ -57,6 +58,7 @@ const SECTIONS: Record<Section, Role[]> = {
   finance: ["admin", "accountant"],
   accounting: ["admin", "accountant"],
   settings: ["admin", "accountant"],
+  website: ["admin", "sales"],
   account: ALL,
 };
 
@@ -87,6 +89,9 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   createTransfer: ["admin", "accountant"],
   voidVoucher: ["admin", "accountant"],
   setPeriodLock: ["admin", "accountant"],
+  upsertWebProduct: ["admin", "sales"],
+  deleteWebProduct: ["admin", "sales"],
+  reorderWebProducts: ["admin", "sales"],
   reset: ["admin"],
   import: ["admin"],
 };

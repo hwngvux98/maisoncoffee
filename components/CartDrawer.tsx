@@ -4,11 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { X, Minus, Plus } from "lucide-react";
 import { useCartStore, cartSubtotal } from "@/lib/cart-store";
-import { getProductBySlug } from "@/lib/products";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { useOverlay } from "@/lib/use-overlay";
-import { useCanBuy, useLivePrice } from "@/components/StoreCatalogProvider";
+import { useCanBuy, useLivePrice, useProductCard } from "@/components/StoreCatalogProvider";
 
 export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary["cart"] }) {
   const isOpen = useCartStore((state) => state.isDrawerOpen);
@@ -20,6 +19,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
   const panelRef = useOverlay(isOpen, closeDrawer);
 
   const priceOf = useLivePrice();
+  const productCard = useProductCard();
   const canBuy = useCanBuy();
   const subtotal = cartSubtotal(items, priceOf);
 
@@ -70,7 +70,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
           <>
             <ul className="flex-1 overflow-y-auto px-6 py-4">
               {items.map((line) => {
-                const product = getProductBySlug(line.slug);
+                const product = productCard(line.slug);
                 if (!product) return null;
                 return (
                   <li key={line.slug} className="flex gap-4 border-b border-line py-5 last:border-none">
