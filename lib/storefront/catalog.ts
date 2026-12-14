@@ -6,6 +6,7 @@ import { vnToday } from "@/lib/erp/format";
 import type { ErpData } from "@/lib/erp/types";
 import { toProduct, publishedProducts } from "@/lib/erp/web";
 import { optionCards, products as staticProducts, type OptionCard, type Product } from "@/lib/products";
+import { resolveSiteImages, type SiteImages } from "@/lib/site-images";
 
 /** Cache tag for everything the website reads from the ERP. Revalidated after every ERP change. */
 export const CATALOG_TAG = "erp-catalog";
@@ -108,5 +109,25 @@ export async function getWebProducts(): Promise<Product[]> {
   } catch (e) {
     console.error("[storefront] could not read the website products", e);
     return staticProducts;
+  }
+}
+
+const cachedSiteImages = unstable_cache(
+  async () => (await readState()).data.siteImages ?? {},
+  ["erp-site-images-v1"],
+  { tags: [CATALOG_TAG], revalidate: 300 }
+);
+
+/**
+ * Images of the website's pages: those changed in Admin → Website → Ảnh các
+ * trang, the ones the site shipped with elsewhere (and without the database).
+ */
+export async function getSiteImages(): Promise<SiteImages> {
+  if (!dbConfigured()) return resolveSiteImages(undefined);
+  try {
+    return resolveSiteImages(await cachedSiteImages());
+  } catch (e) {
+    console.error("[storefront] could not read the site images", e);
+    return resolveSiteImages(undefined);
   }
 }

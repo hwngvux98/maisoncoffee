@@ -51,7 +51,7 @@ function blankProduct(): WebProduct & { options: WebProductOption[] } {
  * (the server re-encodes to WebP anyway) so uploads stay fast and under the
  * hosting platform's request size limit.
  */
-async function shrinkForUpload(file: File): Promise<Blob> {
+export async function shrinkForUpload(file: File): Promise<Blob> {
   if (file.size <= 3_000_000) return file;
   try {
     const bitmap = await createImageBitmap(file);
@@ -109,9 +109,14 @@ export function WebsiteView() {
           </>
         }
         actions={
-          <Link href="/admin/website/new" className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-700 px-4 text-sm font-medium text-cream-050 hover:bg-green-800">
-            <Plus size={16} /> Thêm sản phẩm
-          </Link>
+          <>
+            <Link href="/admin/website/images" className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink-900 hover:bg-cream-050">
+              <Images size={16} /> Ảnh các trang
+            </Link>
+            <Link href="/admin/website/new" className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-700 px-4 text-sm font-medium text-cream-050 hover:bg-green-800">
+              <Plus size={16} /> Thêm sản phẩm
+            </Link>
+          </>
         }
       />
       {mode === "local" && (

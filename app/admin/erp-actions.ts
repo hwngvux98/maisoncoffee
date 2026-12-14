@@ -77,7 +77,7 @@ export async function runCommand(cmd: Command): Promise<ExecOutcome> {
   }
 }
 
-const WEB_COMMANDS = new Set<Command["type"]>(["upsertWebProduct", "deleteWebProduct", "reorderWebProducts"]);
+const WEB_COMMANDS = new Set<Command["type"]>(["upsertWebProduct", "deleteWebProduct", "reorderWebProducts", "setSiteImages"]);
 
 /** Upload one product image (Admin → Website). Returns its URL, to be saved with the product. */
 export async function uploadWebImage(form: FormData): Promise<{ ok: true; media: MediaInfo } | { ok: false; error: string }> {

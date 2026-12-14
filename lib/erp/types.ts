@@ -1,4 +1,5 @@
 import type { Grind } from "@/lib/grinds";
+import type { SiteImage } from "@/lib/site-images";
 /**
  * Maison Coffee ERP — domain model.
  *
@@ -328,6 +329,8 @@ export interface ErpData {
   qcChecks: QcCheck[];
   /** Products shown on the website (/shop), edited in Admin → Website. */
   webProducts: WebProduct[];
+  /** Images on the website's pages, by slot (lib/site-images.ts); only slots changed in the admin. */
+  siteImages?: Record<string, SiteImage[]>;
   counters: Record<string, number>;
 }
 

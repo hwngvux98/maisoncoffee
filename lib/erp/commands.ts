@@ -34,7 +34,8 @@ import {
   type WebOrderInput,
 } from "./ops";
 import { blankData, seedData } from "./seed";
-import { defaultWebProducts, deleteWebProduct, reorderWebProducts, upsertWebProduct } from "./web";
+import { defaultWebProducts, deleteWebProduct, reorderWebProducts, setSiteImages, upsertWebProduct } from "./web";
+import { slotById, type SiteImage } from "@/lib/site-images";
 import { ORDER_STATUS } from "./labels";
 import type {
   CashAccount,
@@ -83,6 +84,8 @@ export type Command =
   | { type: "upsertWebProduct"; product: WebProduct; at: string }
   | { type: "deleteWebProduct"; id: string }
   | { type: "reorderWebProducts"; ids: string[] }
+  /** images: null puts back the slot's original images. */
+  | { type: "setSiteImages"; slot: string; images: SiteImage[] | null }
   | { type: "reset"; kind: "demo" | "blank"; today: ISODate }
   | { type: "import"; data: ErpData };
 
@@ -93,7 +96,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createRoast", "recordQc", "createAdjustment",
   "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
-  "upsertWebProduct", "deleteWebProduct", "reorderWebProducts",
+  "upsertWebProduct", "deleteWebProduct", "reorderWebProducts", "setSiteImages",
   "reset", "import",
 ]);
 
@@ -240,6 +243,13 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
     }
     case "reorderWebProducts":
       return { data: reorderWebProducts(data, Array.isArray(cmd.ids) ? cmd.ids.map(String) : []), summary: "Sắp xếp lại sản phẩm website" };
+    case "setSiteImages": {
+      const slot = slotById(String(cmd.slot));
+      return {
+        data: setSiteImages(data, cmd.slot, cmd.images),
+        summary: `${cmd.images === null ? "Khôi phục ảnh gốc" : "Sửa ảnh"} trên website: ${slot ? `${slot.page} · ${slot.title}` : cmd.slot}`,
+      };
+    }
     case "reset":
       return {
         data: cmd.kind === "demo" ? seedData(cmd.today) : blankData(cmd.today),

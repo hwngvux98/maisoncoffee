@@ -7,8 +7,10 @@ import { BrewIconGlyph } from "@/components/brewing/BrewIcon";
 import type { BrewMethod } from "@/lib/brewing-guides";
 import { getOtherBrewMethods } from "@/lib/brewing-guides";
 import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
+import { getSiteImages } from "@/lib/storefront/catalog";
+import { slotImage } from "@/lib/site-images";
 
-export function BrewGuideDetailView({
+export async function BrewGuideDetailView({
   method,
   locale,
 }: {
@@ -18,6 +20,8 @@ export function BrewGuideDetailView({
   const dict = getDictionary(locale);
   const bg = dict.brewingGuides;
   const otherMethods = getOtherBrewMethods(method.slug, 4);
+  const images = await getSiteImages();
+  const image = slotImage(images, `brew-${method.slug}`, locale);
 
   const specRows: { label: string; value: string }[] = [
     { label: bg.specLabels.bean, value: method.spec.bean },
@@ -52,8 +56,8 @@ export function BrewGuideDetailView({
           <div className="grid gap-12 lg:grid-cols-2">
             <div className="relative aspect-[4/3] overflow-hidden rounded-md bg-green-700">
               <Image
-                src={method.image}
-                alt={method.imageAlt}
+                src={image.src}
+                alt={image.alt}
                 fill
                 sizes="(min-width: 1024px) 560px, 90vw"
                 priority
@@ -144,8 +148,8 @@ export function BrewGuideDetailView({
                 >
                   <div className="relative aspect-[4/3] overflow-hidden bg-green-700">
                     <Image
-                      src={other.image}
-                      alt={other.imageAlt}
+                      src={slotImage(images, `brew-${other.slug}`, locale).src}
+                      alt={slotImage(images, `brew-${other.slug}`, locale).alt}
                       fill
                       sizes="(min-width: 1024px) 280px, (min-width: 640px) 45vw, 90vw"
                       className="object-cover transition-transform duration-150 ease-brand group-hover:scale-105"

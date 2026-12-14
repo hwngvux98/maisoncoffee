@@ -89,6 +89,16 @@ d("database storage", () => {
     expect(strip((await fresh()).data)).toEqual(strip(expected));
   });
 
+  it("stores the website's page images with the settings, and reads them back", async () => {
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const images = [{ src: "/media/0123456789abcdef0123456789abcdef.webp", alt: { vi: "Đồi cà phê", en: "Coffee hill", zh: "" } }];
+    const r = await db.executeCommand({ type: "setSiteImages", slot: "home-hero", images }, ADMIN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.meta?.siteImages?.["home-hero"]).toEqual(images);
+    expect((await fresh()).data.siteImages).toEqual({ "home-hero": images });
+  });
+
   it("serves the rows changed since a version, including removals", async () => {
     await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
     const base = await fresh();

@@ -4,33 +4,24 @@ import { Reveal } from "@/components/Reveal";
 import { ExportInquiryForm } from "@/components/export/ExportInquiryForm";
 import { getExportCopy } from "@/lib/export-copy";
 import type { Locale } from "@/lib/i18n";
+import { getSiteImages } from "@/lib/storefront/catalog";
+import { slotImage } from "@/lib/site-images";
 
-const lineImages = [
-  {
-    src: "/assets/products/specialty-bag-front.webp",
-    alt: "Maison Specialty whole bean bag with its label showing farm, altitude and flavor notes",
-    contain: true,
-  },
-  {
-    src: "/assets/roasted-bean.jpg",
-    alt: "Roasted Arabica beans from Maison Coffee's roastery in Sơn La",
-    contain: false,
-  },
-  {
-    src: "/assets/drip-bag-box-english.webp",
-    alt: "Box of 10 Maison Specialty drip coffee bags",
-    contain: true,
-  },
-];
+/** Product photos (bag, box) are shown whole on white; the bean photo fills its frame. */
+const lineContain = [true, false, true];
 
-export function ExportView({ locale }: { locale: Locale }) {
+export async function ExportView({ locale }: { locale: Locale }) {
   const copy = getExportCopy(locale);
+  const images = await getSiteImages();
+  const hero = slotImage(images, "export-hero", locale);
+  const roastery = slotImage(images, "export-roastery", locale);
+  const shows = slotImage(images, "export-shows", locale);
 
   return (
     <>
       <section className="relative overflow-hidden bg-green-900">
         <Image
-          src="/assets/coffee-hill.jpg"
+          src={hero.src}
           alt=""
           fill
           priority
@@ -97,11 +88,11 @@ export function ExportView({ locale }: { locale: Locale }) {
                 <article className="flex h-full flex-col overflow-hidden rounded-md bg-white shadow-md">
                   <div className="relative aspect-[4/3] bg-cream-050">
                     <Image
-                      src={lineImages[index].src}
-                      alt={lineImages[index].alt}
+                      src={slotImage(images, `export-line-${index + 1}`, locale).src}
+                      alt={slotImage(images, `export-line-${index + 1}`, locale).alt}
                       fill
                       sizes="(min-width: 768px) 380px, 90vw"
-                      className={lineImages[index].contain ? "object-contain p-4" : "object-cover"}
+                      className={lineContain[index] ? "object-contain p-4" : "object-cover"}
                     />
                   </div>
                   <div className="flex flex-1 flex-col gap-2 p-6">
@@ -168,8 +159,8 @@ export function ExportView({ locale }: { locale: Locale }) {
             <Reveal delayMs={80}>
               <div className="relative aspect-[4/5] overflow-hidden rounded-lg">
                 <Image
-                  src="/assets/roaster-probat.webp"
-                  alt="PROBAT drum roaster and cooling tray at Maison Coffee's roastery in Mai Sơn, Sơn La"
+                  src={roastery.src}
+                  alt={roastery.alt}
                   fill
                   sizes="(min-width: 1024px) 560px, 90vw"
                   className="object-cover"
@@ -210,8 +201,8 @@ export function ExportView({ locale }: { locale: Locale }) {
             <Reveal>
               <div className="relative aspect-[4/5] overflow-hidden rounded-lg">
                 <Image
-                  src="/assets/coffee-expo/maison-ciie-shanghai.jpg"
-                  alt={copy.shows.imageAlt}
+                  src={shows.src}
+                  alt={shows.alt}
                   fill
                   sizes="(min-width: 1024px) 560px, 90vw"
                   className="object-cover"

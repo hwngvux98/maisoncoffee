@@ -7,7 +7,14 @@ import { useOverlay } from "@/lib/use-overlay";
 import { ZALO_URL, WHATSAPP_URL, INSTAGRAM_DM_URL, WECHAT_QR_IMAGE } from "@/lib/site";
 import type { Dictionary } from "@/lib/i18n";
 
-export function ContactWidget({ dict }: { dict: Dictionary["contactWidget"] }) {
+export function ContactWidget({
+  dict,
+  wechatQr = WECHAT_QR_IMAGE,
+}: {
+  dict: Dictionary["contactWidget"];
+  /** Set in Admin → Website → Ảnh các trang. */
+  wechatQr?: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [isWechatOpen, setIsWechatOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -131,7 +138,7 @@ export function ContactWidget({ dict }: { dict: Dictionary["contactWidget"] }) {
           <p className="mt-2 text-body-sm text-ink-500">{dict.wechatModalBody}</p>
           <div className="relative mx-auto mt-5 aspect-[3/4] w-full max-w-[240px]">
             <Image
-              src={WECHAT_QR_IMAGE}
+              src={wechatQr}
               alt={dict.wechatModalTitle}
               fill
               sizes="240px"

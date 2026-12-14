@@ -78,6 +78,11 @@ Trang **Cửa hàng** (`/shop`) lấy nội dung trực tiếp từ đây; bấm
 - Link cũ của từng khối lượng (ví dụ `/shop/whole-bean-500g`) tự chuyển sang trang sản phẩm với khối lượng đó được chọn sẵn.
 - Nội dung dùng chung cho cả 3 ngôn ngữ (EN/VI/ZH) nên viết bằng tiếng Anh như các sản phẩm hiện có.
 
+**Ảnh các trang** (**Website → Ảnh các trang**, `/admin/website/images`): ảnh ở trang chủ (slideshow đầu trang, bộ ảnh câu chuyện, slideshow hội chợ & sự kiện), trang **Xuất khẩu & Bán sỉ** (ảnh nền, 3 dòng sản phẩm, xưởng rang, hội chợ), ảnh từng **Hướng dẫn pha** và **mã QR WeChat** ở nút liên hệ.
+- **Thêm ảnh** (tải lên) hoặc **Ảnh có sẵn** (dùng lại ảnh đã có trên website) với các vị trí nhiều ảnh; **Thay** để đổi một ảnh, giữ nguyên mô tả; mũi tên để đổi thứ tự; ✕ để xóa (mỗi vị trí giữ ít nhất 1 ảnh).
+- Mô tả ảnh có 3 ô **VI / EN / 中文**; cần ít nhất VI hoặc EN, ô để trống dùng bản tiếng Anh. Ở *Slideshow hội chợ & sự kiện* mô tả hiện thành chú thích trên ảnh.
+- Bấm **Lưu** ở từng ô là website cập nhật ngay. **Hủy thay đổi** bỏ những gì chưa lưu; **Khôi phục ảnh gốc** đưa vị trí đó về ảnh ban đầu của website (ảnh đã tải lên vẫn còn trong *Ảnh có sẵn*).
+
 ### 1.7 Không được làm
 Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiếu, điều chỉnh kho, xem Tài chính/Kế toán/Cài đặt.
 

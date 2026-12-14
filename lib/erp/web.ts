@@ -4,6 +4,7 @@
  */
 import { GRINDS, isGrind, type Grind } from "@/lib/grinds";
 import { products as staticProducts, type Product } from "@/lib/products";
+import { LOCALES, slotById, type SiteImage } from "@/lib/site-images";
 import { ErpError } from "./ops";
 import type { ErpData, WebProduct, WebProductImage, WebProductOption } from "./types";
 
@@ -297,4 +298,27 @@ export function mergeSizeProducts(list: readonly WebProduct[]): { upsert: WebPro
     remove.push(...members.map((m) => m.w.id));
   }
   return { upsert, remove };
+}
+
+/**
+ * Set the images of a page slot (Admin → Website → Ảnh các trang), or put
+ * back the ones the site shipped with (images = null).
+ */
+export function setSiteImages(data: ErpData, slotId: string, images: SiteImage[] | null): ErpData {
+  const slot = slotById(String(slotId));
+  if (!slot) throw new ErpError("Không tìm thấy vị trí ảnh.");
+  const rest = { ...(data.siteImages ?? {}) };
+  delete rest[slot.id];
+  if (images === null) return { ...data, siteImages: rest };
+  if (!Array.isArray(images)) throw new ErpError("Danh sách ảnh không hợp lệ.");
+  if (images.length < slot.min) throw new ErpError(`“${slot.title}” cần ít nhất ${slot.min} ảnh.`);
+  if (images.length > slot.max) throw new ErpError(`“${slot.title}” có tối đa ${slot.max} ảnh.`);
+  const clean = images.map((raw) => {
+    const src = String(raw?.src ?? "").trim();
+    if (!IMAGE_SRC_RE.test(src) || src.includes("..")) throw new ErpError(`Đường dẫn ảnh không hợp lệ: ${src || "(trống)"}`);
+    const alt = {} as SiteImage["alt"];
+    for (const l of LOCALES) alt[l] = clip(raw?.alt?.[l], LIMITS.alt);
+    return { src, alt };
+  });
+  return { ...data, siteImages: { ...rest, [slot.id]: clean } };
 }
