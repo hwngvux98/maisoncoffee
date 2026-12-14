@@ -33,6 +33,8 @@ export async function ShopView({ locale }: { locale: Locale }) {
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
                   soldOutLabel={dict.shop.soldOut}
+                  fromPriceLabel={dict.shop.fromPrice}
+                  chooseOptionsLabel={dict.shop.chooseOptions}
                 />
               </Reveal>
             ))}

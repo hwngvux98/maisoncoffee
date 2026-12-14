@@ -6,7 +6,6 @@ import { ProductCard } from "@/components/ProductCard";
 import { BrewingAccordion } from "@/components/shop/BrewingAccordion";
 import { ProductDetailActions } from "@/components/shop/ProductDetailActions";
 import { ProductGallery } from "@/components/shop/ProductGallery";
-import { formatVnd } from "@/lib/format";
 import { getStoreProducts, type StoreProduct } from "@/lib/storefront/products";
 import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
 
@@ -70,24 +69,19 @@ export async function ProductView({
                 {product.flavorNotes.join(" · ")}
               </p>
 
-              <div className="mt-6">
-                <p className="text-heading-md font-medium text-ink-900">
-                  {formatVnd(product.priceVnd)}
-                </p>
-                <p className="text-body-sm text-ink-500">
-                  {dict.product.vatNote}
-                </p>
-              </div>
-
-              <div className="mt-8">
-                <ProductDetailActions
-                  slug={product.slug}
-                  quantityLabel={dict.product.quantityLabel}
-                  addToCartLabel={dict.product.addToCart}
-                  purchasable={product.purchasable}
-                  soldOutLabel={dict.product.soldOut}
-                />
-              </div>
+              <ProductDetailActions
+                options={product.options}
+                grinds={product.grinds}
+                locale={locale}
+                labels={{
+                  vatNote: dict.product.vatNote,
+                  quantity: dict.product.quantityLabel,
+                  addToCart: dict.product.addToCart,
+                  soldOut: dict.product.soldOut,
+                  size: dict.product.sizeLabel,
+                  grind: dict.product.grindLabel,
+                }}
+              />
 
               {specRows.some((row) => row.value.trim()) && (
                 <div className="mt-10">
@@ -145,6 +139,8 @@ export async function ProductView({
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
                   soldOutLabel={dict.shop.soldOut}
+                  fromPriceLabel={dict.shop.fromPrice}
+                  chooseOptionsLabel={dict.shop.chooseOptions}
                 />
               </Reveal>
             ))}

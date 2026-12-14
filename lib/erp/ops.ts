@@ -28,8 +28,10 @@ import type {
   StoreSettings,
   Supplier,
   VoucherCategory,
+  WebProduct,
 } from "./types";
 import { addDays } from "./format";
+import { defaultGrind, GRIND_ERP_LABELS, isGrind, type Grind } from "@/lib/grinds";
 
 let uidCounter = 0;
 export function uid(prefix: string): string {
@@ -992,10 +994,21 @@ export function shippingFor(settings: StoreSettings, subtotal: number): number {
   return settings.freeShippingFrom > 0 && subtotal >= settings.freeShippingFrom ? 0 : settings.shippingFee;
 }
 
+/** Size key → website product (a product without sizes is sold under its slug). Same rule as web.ts#webOptions. */
+function webOptionIndex(list: WebProduct[]): Map<string, { product: WebProduct }> {
+  const out = new Map<string, { product: WebProduct }>();
+  for (const product of list) {
+    const keys = product.options?.length ? product.options.map((o) => o.key) : [product.slug];
+    for (const key of keys) out.set(key, { product });
+  }
+  return out;
+}
+
 export interface WebOrderInput {
   date: ISODate;
   customer: { name: string; phone: string; email: string; address: string };
-  lines: { slug: string; qty: number }[];
+  /** slug: a size's key (WebProductOption.key). grind: for products that offer one; the default is used when missing. */
+  lines: { slug: string; qty: number; grind?: string }[];
   payment: "cod" | "bank";
   note: string;
   /** Total the buyer saw. If prices or shipping changed since, the order is refused. */
@@ -1016,21 +1029,36 @@ export function placeWebOrder(data: ErpData, input: WebOrderInput): [ErpData, Or
   if (!input.customer.name.trim() || phone.length < 9 || !input.customer.address.trim() || input.lines.length === 0)
     throw new StoreError("invalid");
 
+  // Website products by size key (datasets older than Admin → Website have none: any linked item sells).
+  const index = Array.isArray(data.webProducts) ? webOptionIndex(data.webProducts) : null;
   const qtyBySlug = new Map<string, number>();
+  const byLine = new Map<string, { slug: string; grind?: Grind; qty: number }>();
   for (const l of input.lines) {
     if (!Number.isInteger(l.qty) || l.qty < 1 || l.qty > 100) throw new StoreError("invalid");
+    const found = index?.get(l.slug);
+    if (index && (!found || !found.product.published)) throw new StoreError("unavailable", l.slug);
+    const offered = found ? (found.product.grinds ?? []).filter(isGrind) : [];
+    let grind: Grind | undefined;
+    if (offered.length) {
+      grind = l.grind === undefined || l.grind === "" ? defaultGrind(offered) : isGrind(l.grind) && offered.includes(l.grind) ? l.grind : undefined;
+      if (!grind) throw new StoreError("invalid", l.slug);
+    }
     qtyBySlug.set(l.slug, (qtyBySlug.get(l.slug) ?? 0) + l.qty);
+    const id = `${l.slug}|${grind ?? ""}`;
+    const prev = byLine.get(id);
+    byLine.set(id, { slug: l.slug, grind, qty: (prev?.qty ?? 0) + l.qty });
   }
-  const lines: OrderLine[] = [];
+  const itemBySlug = new Map<string, Item>();
   for (const [slug, qty] of qtyBySlug) {
     const item = data.items.find((i) => i.productSlug === slug && i.kind === "finished");
     if (!item || !item.active) throw new StoreError("unavailable", slug);
-    // The page must also be on the website (Admin → Website) and published.
-    if (Array.isArray(data.webProducts) && !data.webProducts.some((w) => w.slug === slug && w.published))
-      throw new StoreError("unavailable", slug);
     if (!settings.allowBackorder && availableQty(data, item.id, input.date) < qty) throw new StoreError("out_of_stock", slug);
-    lines.push({ itemId: item.id, qty, price: item.price });
+    itemBySlug.set(slug, item);
   }
+  const lines: OrderLine[] = [...byLine.values()].map((l) => {
+    const item = itemBySlug.get(l.slug)!;
+    return { itemId: item.id, qty: l.qty, price: item.price, ...(l.grind ? { option: GRIND_ERP_LABELS[l.grind] } : {}) };
+  });
 
   // Match or create the buyer.
   let next = data;

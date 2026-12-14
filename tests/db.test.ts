@@ -89,6 +89,16 @@ d("database storage", () => {
     expect(strip((await fresh()).data)).toEqual(strip(expected));
   });
 
+  it("stores the website's page images with the settings, and reads them back", async () => {
+    await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
+    const images = [{ src: "/media/0123456789abcdef0123456789abcdef.webp", alt: { vi: "Đồi cà phê", en: "Coffee hill", zh: "" } }];
+    const r = await db.executeCommand({ type: "setSiteImages", slot: "home-hero", images }, ADMIN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.delta.meta?.siteImages?.["home-hero"]).toEqual(images);
+    expect((await fresh()).data.siteImages).toEqual({ "home-hero": images });
+  });
+
   it("serves the rows changed since a version, including removals", async () => {
     await db.executeCommand({ type: "reset", kind: "demo", today: "2026-12-10" }, ADMIN);
     const base = await fresh();
@@ -144,11 +154,11 @@ d("database storage", () => {
     // Pretend this database predates migration 005.
     await admin.unsafe(`drop table erp_web_products; drop table erp_media; delete from erp_migrations where id = '005_web_products'`);
     const before = await fresh();
-    expect(before.data.webProducts.map((p) => p.slug)).toContain("whole-bean-250g");
-    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_web_products where slug = 'premium-washed-1kg'`;
+    expect(before.data.webProducts.map((p) => p.slug)).toContain("whole-bean");
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_web_products where slug = 'premium-washed'`;
     expect(n).toBe(1);
 
-    const wb = before.data.webProducts.find((p) => p.slug === "whole-bean-250g")!;
+    const wb = before.data.webProducts.find((p) => p.slug === "whole-bean")!;
     const r = await db.executeCommand(
       { type: "upsertWebProduct", product: { ...wb, name: "Maison Specialty Honey" }, at: "2026-12-14T03:00:00Z" },
       { name: "Lan", role: "sales" }
@@ -173,6 +183,36 @@ d("database storage", () => {
     expect(read!.bytes.subarray(8, 12).toString()).toBe("WEBP");
     expect(await media.readMedia("../../etc/passwd")).toBeNull();
     await expect(media.saveMedia(new Blob(["not an image"], { type: "image/png" }), "x.png", "Lan")).rejects.toThrow(/Không đọc được/);
+  });
+
+  it("merges the per-size product pages of a database written before sizes", async () => {
+    await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, ADMIN);
+    const { version: v0, data } = await fresh();
+    // What production held after migration 005: one record per size, the 250g page edited.
+    const old = data.webProducts.flatMap((w) =>
+      (w.options ?? []).map((o) => ({
+        ...w,
+        id: `web-${o.key}`,
+        slug: o.key,
+        variant: o.label ? `${w.variant} · ${o.label}` : w.variant,
+        priceVnd: o.priceVnd,
+        options: undefined,
+        grinds: undefined,
+        name: o.key === "whole-bean-250g" ? "Maison Specialty Honey" : w.name,
+      }))
+    );
+    await admin.unsafe(`delete from erp_web_products; delete from erp_migrations where id = '006_web_product_sizes'`);
+    for (const w of old) await admin`insert into erp_web_products (id, version, data) values (${w.id}, ${v0}, ${admin.json(JSON.parse(JSON.stringify(w)))})`;
+
+    const { version, data: after } = await fresh();
+    expect(version).toBe(v0 + 1);
+    expect(after.webProducts.map((w) => w.slug).sort()).toEqual(["drip-bags-10", "drip-bags-5", "premium-washed", "whole-bean"]);
+    const wb = after.webProducts.find((w) => w.slug === "whole-bean")!;
+    expect(wb.name).toBe("Maison Specialty Honey");
+    expect(wb.options!.map((o) => o.key)).toEqual(["whole-bean-250g", "whole-bean-500g", "whole-bean-1kg"]);
+    // Browsers holding the previous version receive the change.
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_web_products where deleted and version = ${v0 + 1}`;
+    expect(n).toBe(6);
   });
 
   it("never oversells under concurrent changes", async () => {

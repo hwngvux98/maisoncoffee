@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { X, Minus, Plus } from "lucide-react";
-import { useCartStore, cartSubtotal } from "@/lib/cart-store";
+import { useCartStore, cartSubtotal, lineId, quantityOf } from "@/lib/cart-store";
+import { defaultGrind, GRIND_LABELS } from "@/lib/grinds";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { useOverlay } from "@/lib/use-overlay";
@@ -72,8 +73,10 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
               {items.map((line) => {
                 const product = productCard(line.slug);
                 if (!product) return null;
+                const id = lineId(line);
+                const grind = line.grind ?? defaultGrind(product.grinds);
                 return (
-                  <li key={line.slug} className="flex gap-4 border-b border-line py-5 last:border-none">
+                  <li key={id} className="flex gap-4 border-b border-line py-5 last:border-none">
                     <div className="relative h-20 w-20 shrink-0 rounded-sm bg-cream-200">
                       <Image
                         src={product.image}
@@ -86,7 +89,8 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                     <div className="flex flex-1 flex-col gap-1">
                       <p className="font-display text-body-lg text-green-700">{product.name}</p>
                       <p className="text-body-sm text-ink-500">{product.variant}</p>
-                      {!canBuy(line.slug, line.quantity) && (
+                      {grind && <p className="text-body-sm text-ink-500">{GRIND_LABELS[locale][grind]}</p>}
+                      {!canBuy(line.slug, quantityOf(items, line.slug)) && (
                         <p className="text-body-sm font-medium text-flag-red">{dict.soldOut}</p>
                       )}
                       <div className="mt-auto flex items-center justify-between">
@@ -97,7 +101,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                         >
                           <button
                             type="button"
-                            onClick={() => setQuantity(line.slug, line.quantity - 1)}
+                            onClick={() => setQuantity(id, line.quantity - 1)}
                             aria-label="Decrease quantity"
                             className="flex h-9 w-9 items-center justify-center text-ink-700 hover:text-green-700"
                           >
@@ -106,7 +110,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                           <span className="w-6 text-center text-body-sm tabular-nums">{line.quantity}</span>
                           <button
                             type="button"
-                            onClick={() => setQuantity(line.slug, line.quantity + 1)}
+                            onClick={() => setQuantity(id, line.quantity + 1)}
                             aria-label="Increase quantity"
                             className="flex h-9 w-9 items-center justify-center text-ink-700 hover:text-green-700"
                           >
@@ -119,7 +123,7 @@ export function CartDrawer({ locale, dict }: { locale: Locale; dict: Dictionary[
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeItem(line.slug)}
+                        onClick={() => removeItem(id)}
                         className="self-start text-body-sm text-ink-500 underline decoration-line underline-offset-2 hover:text-green-700"
                       >
                         {dict.remove}

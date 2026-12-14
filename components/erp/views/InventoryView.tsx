@@ -10,7 +10,7 @@ import { ITEM_KINDS, MOVE_KINDS, QC_STATUS } from "@/lib/erp/labels";
 import { draftDemand, stockMap } from "@/lib/erp/selectors";
 import { downloadCsv } from "@/lib/erp/csv";
 import type { BomLine, Item, ItemKind, StockMoveKind } from "@/lib/erp/types";
-import { bySort } from "@/lib/erp/web";
+import { bySort, optionIndex, optionTitle, webOptions } from "@/lib/erp/web";
 import {
   Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
   act, inputClass, td, tdR, th, thR, useLimit,
@@ -122,7 +122,7 @@ export function InventoryView() {
                             ) : !i.active ? (
                               <Badge tone="neutral">Ẩn</Badge>
                             ) : (
-                              <a href={`/shop/${i.productSlug}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-green-700 hover:underline">
+                              <a href={`/shop/${optionIndex(data.webProducts).get(i.productSlug)?.product.slug ?? i.productSlug}`} target="_blank" rel="noreferrer" className="text-xs font-medium text-green-700 hover:underline">
                                 Đang bán ↗
                               </a>
                             )}
@@ -371,14 +371,16 @@ function ItemModal({ item, onClose }: { item?: Item; onClose: () => void }) {
             {(id) => (
               <select id={id} className={inputClass} value={form.productSlug ?? ""} onChange={(e) => set("productSlug", e.target.value || undefined)}>
                 <option value="">Không bán online</option>
-                {[...data.webProducts].sort(bySort).map((p) => {
-                  const taken = data.items.find((x) => x.productSlug === p.slug && x.id !== form.id);
-                  return (
-                    <option key={p.slug} value={p.slug} disabled={Boolean(taken)}>
-                      {p.name} · {p.variant} (/shop/{p.slug}){p.published ? "" : " — đang ẩn"}{taken ? ` — đã gắn với ${taken.sku}` : ""}
-                    </option>
-                  );
-                })}
+                {[...data.webProducts].sort(bySort).flatMap((p) =>
+                  webOptions(p).map((o) => {
+                    const taken = data.items.find((x) => x.productSlug === o.key && x.id !== form.id);
+                    return (
+                      <option key={o.key} value={o.key} disabled={Boolean(taken)}>
+                        {optionTitle(p, o)} (/shop/{p.slug}){p.published ? "" : " — đang ẩn"}{taken ? ` — đã gắn với ${taken.sku}` : ""}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             )}
           </Field>

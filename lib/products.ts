@@ -1,3 +1,5 @@
+import type { Grind } from "./grinds";
+
 export type ProductForm = "whole-bean" | "drip";
 
 export interface ProductSpec {
@@ -18,10 +20,23 @@ export interface ProductImage {
   alt: string;
 }
 
+/**
+ * One way to buy a product: a size (250g, 500g, 1kg…) or, for a product sold in
+ * one size only, the product itself (empty label). The key is what the cart,
+ * checkout and ERP item link (Item.productSlug) use.
+ */
+export interface ProductOption {
+  key: string;
+  label: string;
+  priceVnd: number;
+}
+
 export interface Product {
+  /** URL: /shop/<slug>. */
   slug: string;
   name: string;
   variant: string;
+  /** The lowest option price ("from …" when there are several). */
   priceVnd: number;
   badge?: string;
   form: ProductForm;
@@ -31,7 +46,13 @@ export interface Product {
   flavorNotes: readonly string[];
   spec: ProductSpec;
   brewGuides: readonly BrewGuide[];
+  /** At least one. */
+  options: readonly ProductOption[];
+  /** Grind levels the buyer picks from; empty when there is no choice. */
+  grinds: readonly Grind[];
 }
+
+const ALL_GRINDS: readonly Grind[] = ["whole", "filter", "cold-brew", "espresso"];
 
 const sharedSpec: ProductSpec = {
   farm: "Thái, H'Mông & Kinh farmer partners",
@@ -118,69 +139,88 @@ const premiumBrewGuides: readonly BrewGuide[] = [
   },
 ];
 
-/** Gallery shared by every Maison Specialty whole bean size. */
-function specialtyWholeBeanImages(size: string): readonly ProductImage[] {
-  return [
-    {
-      src: "/assets/products/specialty-bag-front.webp",
-      alt: `${size} bag of Maison Specialty honey-processed Arabica from Sơn La, Vietnam, front view`,
-    },
-    {
-      src: "/assets/whole-bean-on-honey.jpg",
-      alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
-    },
-    {
-      src: "/assets/products/specialty-bag-angle.webp",
-      alt: "Maison Specialty whole bean bag from an angle, showing the label with farm, altitude and flavor notes",
-    },
-    {
-      src: "/assets/pour-over-maison.jpg",
-      alt: "Pour-over brewing of Maison Specialty coffee beside the whole bean bag",
-    },
-    {
-      src: "/assets/roasted-bean.jpg",
-      alt: "Roasted Maison Specialty coffee beans in a cupping bowl",
-    },
-  ];
-}
+/** Gallery of Maison Specialty whole bean (every size). */
+const specialtyWholeBeanImages: readonly ProductImage[] = [
+  {
+    src: "/assets/products/specialty-bag-front.webp",
+    alt: "Bag of Maison Specialty honey-processed Arabica from Sơn La, Vietnam, front view",
+  },
+  {
+    src: "/assets/whole-bean-on-honey.jpg",
+    alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
+  },
+  {
+    src: "/assets/products/specialty-bag-angle.webp",
+    alt: "Maison Specialty whole bean bag from an angle, showing the label with farm, altitude and flavor notes",
+  },
+  {
+    src: "/assets/pour-over-maison.jpg",
+    alt: "Pour-over brewing of Maison Specialty coffee beside the whole bean bag",
+  },
+  {
+    src: "/assets/roasted-bean.jpg",
+    alt: "Roasted Maison Specialty coffee beans in a cupping bowl",
+  },
+];
 
-/** Gallery shared by every Maison Premium Washed size. */
-function premiumImages(size: string): readonly ProductImage[] {
-  return [
-    {
-      src: "/assets/products/premium-bag-front.webp",
-      alt: `${size} bag of Maison Premium washed Arabica from Sơn La, Vietnam, front view`,
-    },
-    {
-      src: "/assets/products/premium-bag-angle.webp",
-      alt: "Maison Premium whole bean bag from an angle, showing the label with farm, altitude and flavor notes",
-    },
-    {
-      src: "/assets/products/premium-flavor-profile.webp",
-      alt: "Maison Premium flavor profile: roasted nut, dark chocolate and black tea, with full body and low acidity",
-    },
-    {
-      src: "/assets/products/premium-brew-milk.webp",
-      alt: "Brewing suggestions for Maison Premium: espresso, latte and cappuccino, phin with milk and cold brew with milk",
-    },
-  ];
-}
+/** Gallery of Maison Premium Washed (every size). */
+const premiumImages: readonly ProductImage[] = [
+  {
+    src: "/assets/products/premium-bag-front.webp",
+    alt: "Bag of Maison Premium washed Arabica from Sơn La, Vietnam, front view",
+  },
+  {
+    src: "/assets/products/premium-bag-angle.webp",
+    alt: "Maison Premium whole bean bag from an angle, showing the label with farm, altitude and flavor notes",
+  },
+  {
+    src: "/assets/products/premium-flavor-profile.webp",
+    alt: "Maison Premium flavor profile: roasted nut, dark chocolate and black tea, with full body and low acidity",
+  },
+  {
+    src: "/assets/products/premium-brew-milk.webp",
+    alt: "Brewing suggestions for Maison Premium: espresso, latte and cappuccino, phin with milk and cold brew with milk",
+  },
+];
+
+const dripImages = (count: number): readonly ProductImage[] => [
+  {
+    src: "/assets/drip-bag-box-english.webp",
+    alt: `Box of ${count} Maison Specialty drip coffee bags from Sơn La, Vietnam`,
+  },
+  {
+    src: "/assets/drip-bag-on-honey.jpg",
+    alt: "Maison Specialty drip coffee bag and box standing on honey-processed cherries drying in the highland sun",
+  },
+  {
+    src: "/assets/drip_real_image.jpg",
+    alt: "Maison Specialty drip coffee bag brewing into a cup",
+  },
+];
+
+/** A product sold in one size only: its single option is the product itself. */
+const single = (slug: string, priceVnd: number): readonly ProductOption[] => [{ key: slug, label: "", priceVnd }];
 
 export const products: Product[] = [
   {
-    slug: "whole-bean-250g",
+    slug: "whole-bean",
     name: "Maison Specialty",
-    variant: "Whole Bean · 250g",
+    variant: "Whole Bean",
     priceVnd: 200000,
     badge: "Bestseller",
     form: "whole-bean",
-    image: "/assets/products/specialty-bag-front.webp",
-    imageAlt:
-      "250g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
-    images: specialtyWholeBeanImages("250g"),
+    image: specialtyWholeBeanImages[0].src,
+    imageAlt: specialtyWholeBeanImages[0].alt,
+    images: specialtyWholeBeanImages,
     flavorNotes,
     spec: sharedSpec,
     brewGuides: wholeBeanBrewGuides,
+    options: [
+      { key: "whole-bean-250g", label: "250g", priceVnd: 200000 },
+      { key: "whole-bean-500g", label: "500g", priceVnd: 370000 },
+      { key: "whole-bean-1kg", label: "1kg", priceVnd: 720000 },
+    ],
+    grinds: ALL_GRINDS,
   },
   {
     slug: "drip-bags-10",
@@ -188,55 +228,34 @@ export const products: Product[] = [
     variant: "Drip · 10 bags × 8g",
     priceVnd: 125000,
     form: "drip",
-    image: "/assets/drip-bag-box-english.webp",
-    imageAlt:
-      "Box of 10 Maison Specialty drip coffee bags from Sơn La, Vietnam",
-    images: [
-      {
-        src: "/assets/drip-bag-box-english.webp",
-        alt: "Box of 10 Maison Specialty drip coffee bags from Sơn La, Vietnam",
-      },
-      {
-        src: "/assets/drip-bag-on-honey.jpg",
-        alt: "Maison Specialty drip coffee bag and box standing on honey-processed cherries drying in the highland sun",
-      },
-      {
-        src: "/assets/drip_real_image.jpg",
-        alt: "Maison Specialty drip coffee bag brewing into a cup",
-      },
-    ],
+    image: dripImages(10)[0].src,
+    imageAlt: dripImages(10)[0].alt,
+    images: dripImages(10),
     flavorNotes,
     spec: sharedSpec,
     brewGuides: dripBrewGuides,
+    options: single("drip-bags-10", 125000),
+    grinds: [],
   },
   {
-    slug: "premium-washed-250g",
+    slug: "premium-washed",
     name: "Maison Premium",
-    variant: "Washed · Whole Bean · 250g",
+    variant: "Washed · Whole Bean",
     priceVnd: 150000,
     badge: "Mới",
     form: "whole-bean",
-    image: "/assets/products/premium-bag-front.webp",
-    imageAlt:
-      "250g bag of Maison Premium washed Arabica whole bean coffee from Sơn La, Vietnam",
-    images: premiumImages("250g"),
+    image: premiumImages[0].src,
+    imageAlt: premiumImages[0].alt,
+    images: premiumImages,
     flavorNotes: premiumFlavorNotes,
     spec: premiumSpec,
     brewGuides: premiumBrewGuides,
-  },
-  {
-    slug: "whole-bean-500g",
-    name: "Maison Specialty",
-    variant: "Whole Bean · 500g",
-    priceVnd: 370000,
-    form: "whole-bean",
-    image: "/assets/products/specialty-bag-front.webp",
-    imageAlt:
-      "500g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
-    images: specialtyWholeBeanImages("500g"),
-    flavorNotes,
-    spec: sharedSpec,
-    brewGuides: wholeBeanBrewGuides,
+    options: [
+      { key: "premium-washed-250g", label: "250g", priceVnd: 150000 },
+      { key: "premium-washed-500g", label: "500g", priceVnd: 290000 },
+      { key: "premium-washed-1kg", label: "1kg", priceVnd: 570000 },
+    ],
+    grinds: ALL_GRINDS,
   },
   {
     slug: "drip-bags-5",
@@ -245,68 +264,14 @@ export const products: Product[] = [
     priceVnd: 62000,
     badge: "Dùng thử",
     form: "drip",
-    image: "/assets/drip-bag-box-english.webp",
-    imageAlt: "Box of 5 Maison Specialty drip coffee bags from Sơn La, Vietnam",
-    images: [
-      {
-        src: "/assets/drip-bag-box-english.webp",
-        alt: "Box of 5 Maison Specialty drip coffee bags from Sơn La, Vietnam",
-      },
-      {
-        src: "/assets/drip-bag-on-honey.jpg",
-        alt: "Maison Specialty drip coffee bag and box standing on honey-processed cherries drying in the highland sun",
-      },
-      {
-        src: "/assets/drip_real_image.jpg",
-        alt: "Maison Specialty drip coffee bag brewing into a cup",
-      },
-    ],
+    image: dripImages(5)[0].src,
+    imageAlt: dripImages(5)[0].alt,
+    images: dripImages(5),
     flavorNotes,
     spec: sharedSpec,
     brewGuides: dripBrewGuides,
-  },
-  {
-    slug: "premium-washed-500g",
-    name: "Maison Premium",
-    variant: "Washed · Whole Bean · 500g",
-    priceVnd: 290000,
-    form: "whole-bean",
-    image: "/assets/products/premium-bag-front.webp",
-    imageAlt:
-      "500g bag of Maison Premium washed Arabica whole bean coffee from Sơn La, Vietnam",
-    images: premiumImages("500g"),
-    flavorNotes: premiumFlavorNotes,
-    spec: premiumSpec,
-    brewGuides: premiumBrewGuides,
-  },
-  {
-    slug: "whole-bean-1kg",
-    name: "Maison Specialty",
-    variant: "Whole Bean · 1 kg",
-    priceVnd: 720000,
-    badge: "Tiết kiệm nhất",
-    form: "whole-bean",
-    image: "/assets/products/specialty-bag-front.webp",
-    imageAlt:
-      "1kg bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
-    images: specialtyWholeBeanImages("1kg"),
-    flavorNotes,
-    spec: sharedSpec,
-    brewGuides: wholeBeanBrewGuides,
-  },
-  {
-    slug: "premium-washed-1kg",
-    name: "Maison Premium",
-    variant: "Washed · Whole Bean · 1 kg",
-    priceVnd: 570000,
-    form: "whole-bean",
-    image: "/assets/products/premium-bag-front.webp",
-    imageAlt:
-      "1kg bag of Maison Premium washed Arabica whole bean coffee from Sơn La, Vietnam",
-    images: premiumImages("1kg"),
-    flavorNotes: premiumFlavorNotes,
-    spec: premiumSpec,
-    brewGuides: premiumBrewGuides,
+    options: single("drip-bags-5", 62000),
+    grinds: [],
   },
 ];
 
@@ -314,6 +279,55 @@ export function getProductBySlug(slug: string): Product | undefined {
   return products.find((p) => p.slug === slug);
 }
 
-export function getOtherProducts(slug: string, limit = 3): Product[] {
-  return products.filter((p) => p.slug !== slug).slice(0, limit);
+/** The product and option an option key (cart line, ERP link) belongs to. */
+export function findOption(list: readonly Product[], key: string): { product: Product; option: ProductOption } | undefined {
+  for (const product of list) {
+    const option = product.options.find((o) => o.key === key);
+    if (option) return { product, option };
+  }
+  return undefined;
+}
+
+/** "Whole Bean · 250g": the product's variant line plus the option label. */
+export function optionVariant(product: Pick<Product, "variant">, option: Pick<ProductOption, "label">): string {
+  return [product.variant, option.label].filter(Boolean).join(" · ");
+}
+
+/** What the cart and checkout show for a size (option key). */
+export interface OptionCard {
+  name: string;
+  /** "Whole Bean · 250g". */
+  variant: string;
+  image: string;
+  imageAlt: string;
+  priceVnd: number;
+  /** Listed on the website (Admin → Website). */
+  published: boolean;
+  /** The product page. */
+  pageSlug: string;
+  grinds: readonly Grind[];
+}
+
+export function optionCards(list: readonly (Product & { published?: boolean })[]): Record<string, OptionCard> {
+  const out: Record<string, OptionCard> = {};
+  for (const p of list)
+    for (const o of p.options)
+      out[o.key] = {
+        name: p.name,
+        variant: optionVariant(p, o),
+        image: p.image,
+        imageAlt: p.imageAlt,
+        priceVnd: o.priceVnd,
+        published: p.published ?? true,
+        pageSlug: p.slug,
+        grinds: p.grinds,
+      };
+  return out;
+}
+
+let staticCards: Record<string, OptionCard> | undefined;
+/** Cards of the built-in catalog (the website without the ERP database). */
+export function staticOptionCard(key: string): OptionCard | undefined {
+  staticCards ??= optionCards(products);
+  return staticCards[key];
 }

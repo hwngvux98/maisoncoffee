@@ -92,6 +92,7 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   upsertWebProduct: ["admin", "sales"],
   deleteWebProduct: ["admin", "sales"],
   reorderWebProducts: ["admin", "sales"],
+  setSiteImages: ["admin", "sales"],
   reset: ["admin"],
   import: ["admin"],
 };

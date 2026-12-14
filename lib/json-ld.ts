@@ -38,18 +38,20 @@ export function productJsonLd(product: Product & { purchasable?: boolean }, loca
     name: `${product.name} — ${product.variant}`,
     description: `${product.flavorNotes.join(", ")}. ${product.spec.process}, ${product.spec.roast.toLowerCase()} roast, grown at ${product.spec.altitude} in ${product.spec.region}.`,
     image: `${SITE_URL}${product.image}`,
-    sku: product.slug,
+    sku: product.options[0]?.key ?? product.slug,
     brand: { "@type": "Brand", name: SITE_NAME },
-    offers: {
+    offers: product.options.map((o) => ({
       "@type": "Offer",
-      url: `${SITE_URL}${path}`,
+      sku: o.key,
+      ...(o.label ? { name: `${product.name} — ${o.label}` } : {}),
+      url: `${SITE_URL}${path}${product.options.length > 1 ? `?size=${o.key}` : ""}`,
       priceCurrency: "VND",
-      price: product.priceVnd,
+      price: o.priceVnd,
       availability:
-        product.purchasable === false
+        (o as { purchasable?: boolean }).purchasable === false || product.purchasable === false
           ? "https://schema.org/OutOfStock"
           : "https://schema.org/InStock",
-    },
+    })),
   };
 }
 

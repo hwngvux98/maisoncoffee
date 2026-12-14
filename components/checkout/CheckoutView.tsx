@@ -8,7 +8,8 @@ import { Container } from "@/components/Container";
 import { StoreCatalogProvider, useCanBuy, useLivePrice, useProductCard, useStoreCatalog } from "@/components/StoreCatalogProvider";
 import { useRouter } from "next/navigation";
 import type { StoreCatalog } from "@/lib/storefront/catalog";
-import { cartSubtotal, useCartStore } from "@/lib/cart-store";
+import { cartSubtotal, lineId, quantityOf, useCartStore } from "@/lib/cart-store";
+import { defaultGrind, GRIND_LABELS } from "@/lib/grinds";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { placeOrder, type PlaceOrderResult } from "@/app/checkout-actions";
@@ -109,7 +110,7 @@ function Checkout({ locale, dict, cartDict }: Props) {
 
   const subtotal = cartSubtotal(items, priceOf);
   const shipping = catalog.freeShippingFrom > 0 && subtotal >= catalog.freeShippingFrom ? 0 : catalog.shippingFee;
-  const blocked = items.some((l) => !canBuy(l.slug, l.quantity));
+  const blocked = items.some((l) => !canBuy(l.slug, quantityOf(items, l.slug)));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -120,7 +121,10 @@ function Checkout({ locale, dict, cartDict }: Props) {
       const result = await placeOrder({
         ...form,
         payment,
-        lines: items.map((l) => ({ slug: l.slug, qty: l.quantity })),
+        lines: items.map((l) => {
+          const grind = l.grind ?? defaultGrind(productCard(l.slug)?.grinds ?? []);
+          return grind ? { slug: l.slug, qty: l.quantity, grind } : { slug: l.slug, qty: l.quantity };
+        }),
         expectedTotal: subtotal + shipping,
       });
       if (result.ok) {
@@ -209,15 +213,19 @@ function Checkout({ locale, dict, cartDict }: Props) {
               {items.map((line) => {
                 const product = productCard(line.slug);
                 if (!product) return null;
+                const grind = line.grind ?? defaultGrind(product.grinds);
                 return (
-                  <li key={line.slug} className="flex items-center gap-3 py-3">
+                  <li key={lineId(line)} className="flex items-center gap-3 py-3">
                     <div className="relative h-14 w-14 shrink-0 rounded-sm bg-cream-200">
                       <Image src={product.image} alt="" fill sizes="56px" className="object-contain p-1.5" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-body-sm font-medium text-ink-900">{product.name}</p>
-                      <p className="text-body-sm text-ink-500">{product.variant} × {line.quantity}</p>
-                      {!canBuy(line.slug, line.quantity) && <p className="text-body-sm text-flag-red">{cartDict.soldOut}</p>}
+                      <p className="text-body-sm text-ink-500">
+                        {product.variant}
+                        {grind ? ` · ${GRIND_LABELS[locale][grind]}` : ""} × {line.quantity}
+                      </p>
+                      {!canBuy(line.slug, quantityOf(items, line.slug)) && <p className="text-body-sm text-flag-red">{cartDict.soldOut}</p>}
                     </div>
                     <p className="text-body-sm font-medium tabular-nums">{formatVnd(priceOf(line.slug) * line.quantity)}</p>
                   </li>

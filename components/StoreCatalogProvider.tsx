@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { getProductBySlug } from "@/lib/products";
+import { staticOptionCard } from "@/lib/products";
 import type { ProductCard, StoreCatalog } from "@/lib/storefront/catalog";
 
 const CatalogContext = createContext<StoreCatalog | null>(null);
@@ -15,20 +15,16 @@ export function useStoreCatalog(): StoreCatalog | null {
   return useContext(CatalogContext);
 }
 
-/** Name, variant and image of a product for cart lines: from Admin → Website when connected, otherwise the static catalog. */
+/** Name, size and image of a cart line's size: from Admin → Website when connected, otherwise the static catalog. */
 export function useProductCard(): (slug: string) => ProductCard | undefined {
   const catalog = useStoreCatalog();
-  return (slug) => {
-    if (catalog) return catalog.cards[slug];
-    const p = getProductBySlug(slug);
-    return p && { name: p.name, variant: p.variant, image: p.image, imageAlt: p.imageAlt, priceVnd: p.priceVnd, published: true };
-  };
+  return (slug) => (catalog ? catalog.cards[slug] : staticOptionCard(slug));
 }
 
-/** Price of a product: the ERP's when connected, otherwise the static catalog's. */
+/** Price of a size: the ERP's when connected, otherwise the static catalog's. */
 export function useLivePrice(): (slug: string) => number {
   const catalog = useStoreCatalog();
-  return (slug) => catalog?.entries[slug]?.price ?? (catalog ? catalog.cards[slug]?.priceVnd : getProductBySlug(slug)?.priceVnd) ?? 0;
+  return (slug) => catalog?.entries[slug]?.price ?? (catalog ? catalog.cards[slug]?.priceVnd : staticOptionCard(slug)?.priceVnd) ?? 0;
 }
 
 /** Whether a product can be ordered right now (always true without the ERP). */

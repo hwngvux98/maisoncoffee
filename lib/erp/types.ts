@@ -1,3 +1,5 @@
+import type { Grind } from "@/lib/grinds";
+import type { SiteImage } from "@/lib/site-images";
 /**
  * Maison Coffee ERP — domain model.
  *
@@ -138,6 +140,8 @@ export interface OrderLine {
   itemId: string;
   qty: number;
   price: number;
+  /** What the buyer chose that is not a stock item of its own, e.g. "Xay Espresso" (website orders). */
+  option?: string;
 }
 
 export interface Order {
@@ -325,6 +329,8 @@ export interface ErpData {
   qcChecks: QcCheck[];
   /** Products shown on the website (/shop), edited in Admin → Website. */
   webProducts: WebProduct[];
+  /** Images on the website's pages, by slot (lib/site-images.ts); only slots changed in the admin. */
+  siteImages?: Record<string, SiteImage[]>;
   counters: Record<string, number>;
 }
 
@@ -337,9 +343,21 @@ export interface WebProductImage {
 }
 
 /**
+ * A size of a website product (250g, 500g, 1kg…). Each size is its own ERP
+ * stock item, linked by Item.productSlug = key; its price and stock come from
+ * that item, priceVnd being used while none is linked. A product sold in one
+ * size has a single option with an empty label.
+ */
+export interface WebProductOption {
+  /** Lowercase letters, digits and hyphens; unique across the website. */
+  key: string;
+  label: string;
+  priceVnd: number;
+}
+
+/**
  * A product page on the website. The first image is the main one (cards,
- * cart, social previews). Price and availability come from the ERP item linked
- * to this slug (Item.productSlug) when there is one; priceVnd is used otherwise.
+ * cart, social previews).
  */
 export interface WebProduct {
   id: string;
@@ -347,7 +365,12 @@ export interface WebProduct {
   slug: string;
   name: string;
   variant: string;
+  /** Price of the first option (kept for records written before options existed). */
   priceVnd: number;
+  /** Sizes. Records written before sizes existed have none: their slug is their only option. */
+  options?: WebProductOption[];
+  /** Grind levels the buyer picks from (whole bean products); empty = no choice. */
+  grinds?: Grind[];
   badge?: string;
   form: WebProductForm;
   images: WebProductImage[];

@@ -5,98 +5,21 @@ import { HeroSlideshow } from "@/components/HeroSlideshow";
 import { ProductCard } from "@/components/ProductCard";
 import { WholesaleForm } from "@/components/WholesaleForm";
 import { getStoreProducts } from "@/lib/storefront/products";
+import { getSiteImages } from "@/lib/storefront/catalog";
+import { slotImages } from "@/lib/site-images";
 import { getDictionary, homeHref, localeHref, type Locale } from "@/lib/i18n";
 import { ProductGallery } from "@/components/shop/ProductGallery";
-
-const heroImages = [
-  "/assets/coffee-hill.jpg",
-  "/assets/Cherry_32_16.jpg",
-  "/assets/cafe-nguyen-ban-minh-tien.jpg",
-  "/assets/coffee-fruit.webp",
-];
-
-const heroImages2 = [
-  "/assets/coffee-expo/maison-expo-1.jpg",
-  "/assets/coffee-expo/maison-expo-5.jpg",
-  "/assets/coffee-expo/maison-expo-8.jpg",
-  "/assets/coffee-expo/maison-expo-2.jpeg",
-  "/assets/coffee-expo/maison-expo-9.jpg",
-  "/assets/coffee-expo/maison-expo-12.jpg",
-  "/assets/coffee-expo/maison-expo-10.jpg",
-  "/assets/coffee-expo/maison-ciie-shanghai.jpg",
-  "/assets/coffee-expo/maison-cafe-show-hanoi-2026.jpg",
-];
 
 export async function HomeView({ locale }: { locale: Locale }) {
   const dict = getDictionary(locale);
   const featured = (await getStoreProducts()).slice(0, 3);
 
-  const listStoryImage = {
-    slug: "whole-bean-250g",
-    name: "Maison Specialty",
-    variant: "Whole Bean · 250g",
-    priceVnd: 200000,
-    badge: "Bestseller",
-    form: "whole-bean",
-    image: "/assets/whole-bean-bag-image-english.webp",
-    imageAlt:
-      "250g bag of Maison Specialty whole bean coffee from Sơn La, Vietnam",
-    images: [
-      {
-        src: "/assets/whole-bean-on-honey.jpg",
-        alt: "Bag of Maison Specialty coffee standing among honey-processed coffee cherries drying at the farm in Sơn La, Vietnam",
-      },
-      {
-        src: "/assets/drip-bag-on-honey.jpg",
-        alt: "Maison Specialty drip coffee bag and box standing on honey-processed cherries drying in the highland sun",
-      },
-      {
-        src: "/assets/roaster-probat.webp",
-        alt: "Coffee beans tumbling in the roasting drum and cooling tray at Maison Coffee's roastery",
-      },
-      {
-        src: "/assets/roaster.webp",
-        alt: "Coffee beans roasting and cooling in motion at Maison Coffee's roastery",
-      },
-      {
-        src: "/assets/cafe-show-hanoi-2025.jpg",
-        alt: "Maison Coffee's booth at Cafe Show Hanoi, with shelves of Maison Specialty coffee and a staff member preparing a pour-over",
-      },
-    ],
-    flavorNotes: ["Caramel", "Dark chocolate", "Black tea"],
-    spec: {
-      farm: "Thái, H'Mông & Kinh farmer partners",
-      region: "Mai Sơn, Sơn La, Vietnam",
-      altitude: "800+",
-      process: "Honey processed",
-      roast: "Medium-light",
-    },
-    brewGuides: [
-      {
-        title: "Pour-over",
-        body: "Grind medium-fine. 15g coffee to 250ml water at 92–94°C. Bloom 30 seconds, then pour in slow circles over 3 minutes.",
-      },
-      {
-        title: "French press",
-        body: "Grind coarse. 18g coffee to 300ml water at 96°C. Steep 4 minutes, break the crust, then plunge slowly.",
-      },
-      {
-        title: "Moka pot",
-        body: "Grind fine, level the basket without tamping. Brew on low-medium heat and pull off as soon as it sputters.",
-      },
-      {
-        title: "Storage",
-        body: "Keep the bag sealed and out of direct light. Best within 4 weeks of the roast date printed on the label.",
-      },
-    ],
-  };
+  const siteImages = await getSiteImages();
+  const storyImages = slotImages(siteImages, "home-story", locale);
   return (
     <>
       <HeroSlideshow
-        images={dict.hero.slideAlts.map((alt, index) => ({
-          src: heroImages[index],
-          alt,
-        }))}
+        images={slotImages(siteImages, "home-hero", locale)}
         prevLabel={dict.hero.prevLabel}
         nextLabel={dict.hero.nextLabel}
         slideLabel={dict.hero.slideLabel}
@@ -151,7 +74,7 @@ export async function HomeView({ locale }: { locale: Locale }) {
             <Reveal>
               <div className="relative overflow-hidden rounded-lg">
                 <ProductGallery
-                  images={listStoryImage.images}
+                  images={storyImages}
                   prevLabel={dict.product.prevImageLabel}
                   nextLabel={dict.product.nextImageLabel}
                   main
@@ -229,6 +152,8 @@ export async function HomeView({ locale }: { locale: Locale }) {
                   addToCartLabel={dict.shop.addToCart}
                   vatNote={dict.shop.vatNote}
                   soldOutLabel={dict.shop.soldOut}
+                  fromPriceLabel={dict.shop.fromPrice}
+                  chooseOptionsLabel={dict.shop.chooseOptions}
                 />
               </Reveal>
             ))}
@@ -244,10 +169,7 @@ export async function HomeView({ locale }: { locale: Locale }) {
 
       <section className="relative overflow-hidden bg-green-900 text-center">
         <HeroSlideshow
-          images={dict.hero.slideAlts2.map((alt, index) => ({
-            src: heroImages2[index],
-            alt,
-          }))}
+          images={slotImages(siteImages, "home-events", locale)}
           showImageText
           prevLabel={dict.hero.prevLabel}
           nextLabel={dict.hero.nextLabel}
