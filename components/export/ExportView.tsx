@@ -7,8 +7,8 @@ import type { Locale } from "@/lib/i18n";
 
 const lineImages = [
   {
-    src: "/assets/whole-bean-bag-image-english.webp",
-    alt: "Maison Specialty whole bean bag with a bowl of roasted beans",
+    src: "/assets/products/specialty-bag-front.webp",
+    alt: "Maison Specialty whole bean bag with its label showing farm, altitude and flavor notes",
     contain: true,
   },
   {
