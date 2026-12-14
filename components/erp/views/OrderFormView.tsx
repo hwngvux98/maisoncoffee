@@ -123,6 +123,7 @@ export function OrderFormView({ order }: { order?: Order }) {
                       {(id) => <NumberInput id={id} value={l.price} min={0} step={1000} onChange={(n) => setLine(i, { price: n })} />}
                     </Field>
                     <div className="col-span-3 pb-2.5 text-right text-sm font-medium tabular-nums sm:col-span-2">{money(l.qty * l.price)}</div>
+                    {l.option && <p className="col-span-12 -mt-1 text-xs font-medium text-green-700">{l.option}</p>}
                     <div className="col-span-12 flex justify-end sm:col-span-1">
                       <Button size="sm" variant="ghost" aria-label={`Xóa dòng ${item?.name ?? ""}`} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
                         <Trash2 size={16} />

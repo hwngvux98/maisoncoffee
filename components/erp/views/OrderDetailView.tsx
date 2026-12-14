@@ -105,6 +105,7 @@ export function OrderDetailView({ id, edit }: { id: string; edit?: boolean }) {
                       <td className={td}>
                         <div className="font-medium">{item?.name}</div>
                         <div className="text-xs text-ink-500">{item?.sku}</div>
+                        {l.option && <div className="text-xs font-medium text-green-700">{l.option}</div>}
                       </td>
                       <td className={tdR}>{qty(l.qty)} {item?.unit}</td>
                       <td className={tdR}>{money(l.price)}</td>

@@ -2,9 +2,10 @@
  * Website products (Admin → Website): the content of /shop and its product
  * pages. Pure rules, shared by the browser and the server like ops.ts.
  */
+import { GRINDS, isGrind, type Grind } from "@/lib/grinds";
 import { products as staticProducts, type Product } from "@/lib/products";
 import { ErpError } from "./ops";
-import type { ErpData, WebProduct, WebProductImage } from "./types";
+import type { ErpData, WebProduct, WebProductImage, WebProductOption } from "./types";
 
 export const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -24,7 +25,42 @@ export const LIMITS = {
   guideTitle: 60,
   guideBody: 1200,
   price: 100_000_000,
+  options: 10,
+  optionLabel: 40,
 };
+
+/** "Cà phê Đặc biệt 250g" → "ca-phe-dac-biet-250g". */
+export function slugify(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, LIMITS.slug);
+}
+
+/** A product's sizes; a record without any (written before sizes existed) is sold as itself. */
+export function webOptions(w: Pick<WebProduct, "slug" | "priceVnd" | "options">): WebProductOption[] {
+  return w.options?.length ? w.options : [{ key: w.slug, label: "", priceVnd: w.priceVnd }];
+}
+
+export function webGrinds(w: Pick<WebProduct, "grinds">): Grind[] {
+  return (w.grinds ?? []).filter(isGrind);
+}
+
+/** Every option key on the website → its product and option. */
+export function optionIndex(list: readonly WebProduct[]): Map<string, { product: WebProduct; option: WebProductOption }> {
+  const out = new Map<string, { product: WebProduct; option: WebProductOption }>();
+  for (const product of list) for (const option of webOptions(product)) out.set(option.key, { product, option });
+  return out;
+}
+
+/** "Maison Specialty · Whole Bean · 250g", for ERP lists. */
+export function optionTitle(product: Pick<WebProduct, "name" | "variant">, option: Pick<WebProductOption, "label">): string {
+  return [product.name, product.variant, option.label].filter(Boolean).join(" · ");
+}
 
 /** The products that shipped with the site (lib/products.ts), as editable records. */
 export function defaultWebProducts(): WebProduct[] {
@@ -40,6 +76,8 @@ export function defaultWebProducts(): WebProduct[] {
     flavorNotes: [...p.flavorNotes],
     spec: { ...p.spec },
     brewGuides: p.brewGuides.map((g) => ({ ...g })),
+    options: p.options.map((o) => ({ ...o })),
+    grinds: [...p.grinds],
     published: true,
     sort: (i + 1) * 10,
   }));
@@ -48,11 +86,12 @@ export function defaultWebProducts(): WebProduct[] {
 /** The storefront shape (lib/products.ts) of a website product. */
 export function toProduct(w: WebProduct): Product {
   const main = w.images[0];
+  const options = webOptions(w).map((o) => ({ ...o }));
   return {
     slug: w.slug,
     name: w.name,
     variant: w.variant,
-    priceVnd: w.priceVnd,
+    priceVnd: Math.min(...options.map((o) => o.priceVnd)),
     badge: w.badge || undefined,
     form: w.form,
     image: main?.src ?? "/assets/logo-maison-green.png",
@@ -61,6 +100,8 @@ export function toProduct(w: WebProduct): Product {
     flavorNotes: w.flavorNotes,
     spec: w.spec,
     brewGuides: w.brewGuides,
+    options,
+    grinds: webGrinds(w),
   };
 }
 
@@ -87,14 +128,36 @@ function cleanImages(list: unknown): WebProductImage[] {
   return out;
 }
 
+function cleanPrice(v: unknown): number {
+  const price = Math.round(Number(v));
+  if (!Number.isFinite(price) || price < 0 || price > LIMITS.price) throw new ErpError("Giá bán không hợp lệ.");
+  return price;
+}
+
+function cleanOptions(input: WebProduct, slug: string): WebProductOption[] {
+  const raw = Array.isArray(input.options) && input.options.length ? input.options : [{ key: slug, label: "", priceVnd: input.priceVnd }];
+  if (raw.length > LIMITS.options) throw new ErpError(`Tối đa ${LIMITS.options} khối lượng / quy cách cho một sản phẩm.`);
+  const out = raw.map((o) => {
+    const label = clip(o?.label, LIMITS.optionLabel);
+    const key = clip(o?.key, LIMITS.slug).toLowerCase() || (raw.length === 1 && !label ? slug : slugify(`${slug}-${label}`));
+    if (!SLUG_RE.test(key)) throw new ErpError(`Mã quy cách "${key}" chỉ gồm chữ thường không dấu, số và dấu gạch ngang.`);
+    return { key, label, priceVnd: cleanPrice(o?.priceVnd) };
+  });
+  if (out.length > 1) {
+    if (out.some((o) => !o.label)) throw new ErpError("Nhập tên cho từng khối lượng / quy cách, ví dụ: 250g.");
+    if (new Set(out.map((o) => o.label.toLowerCase())).size !== out.length) throw new ErpError("Hai khối lượng / quy cách trùng tên.");
+  }
+  if (new Set(out.map((o) => o.key)).size !== out.length) throw new ErpError("Hai khối lượng / quy cách trùng mã.");
+  return out;
+}
+
 /** Validate and normalise what the editor sends. */
 export function cleanWebProduct(input: WebProduct): WebProduct {
   const slug = clip(input.slug, LIMITS.slug).toLowerCase();
   if (!SLUG_RE.test(slug)) throw new ErpError("Đường dẫn (slug) chỉ gồm chữ thường không dấu, số và dấu gạch ngang, ví dụ: premium-washed-250g.");
   const name = clip(input.name, LIMITS.name);
   if (!name) throw new ErpError("Nhập tên sản phẩm.");
-  const price = Math.round(Number(input.priceVnd));
-  if (!Number.isFinite(price) || price < 0 || price > LIMITS.price) throw new ErpError("Giá bán không hợp lệ.");
+  const options = cleanOptions(input, slug);
   const form = input.form === "drip" ? "drip" : "whole-bean";
   const spec = input.spec ?? ({} as WebProduct["spec"]);
   return {
@@ -102,7 +165,9 @@ export function cleanWebProduct(input: WebProduct): WebProduct {
     slug,
     name,
     variant: clip(input.variant, LIMITS.variant),
-    priceVnd: price,
+    priceVnd: options[0].priceVnd,
+    options,
+    grinds: GRINDS.filter((g) => Array.isArray(input.grinds) && input.grinds.includes(g)),
     badge: clip(input.badge, LIMITS.badge) || undefined,
     form,
     images: cleanImages(input.images),
@@ -136,15 +201,32 @@ export function upsertWebProduct(data: ErpData, input: WebProduct): [ErpData, We
   const p = cleanWebProduct(input);
   const list = data.webProducts ?? [];
   const prev = list.find((x) => x.id === p.id);
-  if (list.some((x) => x.slug === p.slug && x.id !== p.id)) throw new ErpError(`Đường dẫn /shop/${p.slug} đã được dùng cho sản phẩm khác.`);
+  const others = list.filter((x) => x.id !== p.id);
+  const otherKeys = new Set(others.flatMap((x) => webOptions(x).map((o) => o.key)));
+  if (others.some((x) => x.slug === p.slug) || otherKeys.has(p.slug)) throw new ErpError(`Đường dẫn /shop/${p.slug} đã được dùng cho sản phẩm khác.`);
+  for (const o of p.options ?? []) {
+    if (otherKeys.has(o.key) || others.some((x) => x.slug === o.key))
+      throw new ErpError(`Mã quy cách "${o.key}" đã được dùng cho sản phẩm khác.`);
+  }
   const record: WebProduct = {
     ...p,
     sort: prev && !input.sort ? prev.sort : p.sort || (Math.max(0, ...list.map((x) => x.sort)) + 10),
   };
   const webProducts = prev ? list.map((x) => (x.id === p.id ? record : x)) : [...list, record];
-  let items = data.items;
-  if (prev && prev.slug !== record.slug)
-    items = items.map((i) => (i.productSlug === prev.slug ? { ...i, productSlug: record.slug } : i));
+  // ERP items follow their option: a renamed key moves the link, a removed option unlinks it.
+  const remap = new Map<string, string | undefined>();
+  if (prev) {
+    const before = webOptions(prev).map((o) => o.key);
+    const after = webOptions(record).map((o) => o.key);
+    before.forEach((key, i) => {
+      if (after.includes(key)) return;
+      const moved = after[i];
+      remap.set(key, moved && !before.includes(moved) ? moved : undefined);
+    });
+  }
+  const items = remap.size
+    ? data.items.map((i) => (i.productSlug && remap.has(i.productSlug) ? { ...i, productSlug: remap.get(i.productSlug) } : i))
+    : data.items;
   return [{ ...data, webProducts, items }, record];
 }
 
@@ -152,11 +234,12 @@ export function upsertWebProduct(data: ErpData, input: WebProduct): [ErpData, We
 export function deleteWebProduct(data: ErpData, id: string): [ErpData, WebProduct] {
   const p = (data.webProducts ?? []).find((x) => x.id === id);
   if (!p) throw new ErpError("Không tìm thấy sản phẩm.");
+  const keys = new Set(webOptions(p).map((o) => o.key));
   return [
     {
       ...data,
       webProducts: data.webProducts.filter((x) => x.id !== id),
-      items: data.items.map((i) => (i.productSlug === p.slug ? { ...i, productSlug: undefined } : i)),
+      items: data.items.map((i) => (i.productSlug && keys.has(i.productSlug) ? { ...i, productSlug: undefined } : i)),
     },
     p,
   ];
@@ -175,4 +258,43 @@ export function reorderWebProducts(data: ErpData, ids: string[]): ErpData {
     ...data,
     webProducts: data.webProducts.map((p) => (p.sort === sortOf.get(p.id) ? p : { ...p, sort: sortOf.get(p.id)! })),
   };
+}
+
+/**
+ * Sizes that used to be separate products (one page per size), merged into one
+ * product with a size choice. Used once, by the database migration that
+ * introduced sizes; content edited since is kept (taken from the first size).
+ */
+const SIZE_GROUPS = [
+  { id: "web-whole-bean", slug: "whole-bean", sizes: [["whole-bean-250g", "250g"], ["whole-bean-500g", "500g"], ["whole-bean-1kg", "1kg"]] },
+  { id: "web-premium-washed", slug: "premium-washed", sizes: [["premium-washed-250g", "250g"], ["premium-washed-500g", "500g"], ["premium-washed-1kg", "1kg"]] },
+] as const;
+
+export function mergeSizeProducts(list: readonly WebProduct[]): { upsert: WebProduct[]; remove: string[] } {
+  const upsert: WebProduct[] = [];
+  const remove: string[] = [];
+  const taken = new Set(list.flatMap((w) => [w.slug, ...webOptions(w).map((o) => o.key)]));
+  for (const g of SIZE_GROUPS) {
+    const members = g.sizes
+      .map(([key, label]) => ({ label, w: list.find((w) => w.slug === key && !w.options?.length) }))
+      .filter((m): m is { label: (typeof g.sizes)[number][1]; w: WebProduct } => Boolean(m.w));
+    if (members.length < 2 || taken.has(g.slug) || list.some((w) => w.id === g.id)) continue;
+    const base = members[0].w;
+    const strip = (s: string) => s.replace(/\s*·?\s*(250\s?g|500\s?g|1\s?kg)\s*$/i, "").trim();
+    upsert.push({
+      ...base,
+      id: g.id,
+      slug: g.slug,
+      variant: strip(base.variant),
+      images: base.images.map((im) => ({ ...im, alt: strip(im.alt.replace(/^(250g|500g|1kg) bag of /i, "Bag of ")) || im.alt })),
+      badge: members.map((m) => m.w.badge).find(Boolean),
+      options: members.map((m) => ({ key: m.w.slug, label: m.label, priceVnd: m.w.priceVnd })),
+      grinds: [...GRINDS],
+      priceVnd: base.priceVnd,
+      published: members.some((m) => m.w.published),
+      sort: Math.min(...members.map((m) => m.w.sort)),
+    });
+    remove.push(...members.map((m) => m.w.id));
+  }
+  return { upsert, remove };
 }

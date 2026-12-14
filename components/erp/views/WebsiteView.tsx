@@ -10,30 +10,23 @@ import {
 import { uploadWebImage } from "@/app/admin/erp-actions";
 import { useData, useErp, useRole } from "@/lib/erp/store";
 import { money } from "@/lib/erp/format";
-import { bySort, LIMITS, SLUG_RE } from "@/lib/erp/web";
-import type { Item, WebProduct, WebProductImage } from "@/lib/erp/types";
+import { bySort, LIMITS, SLUG_RE, slugify, webGrinds, webOptions } from "@/lib/erp/web";
+import { GRIND_LABELS, GRINDS } from "@/lib/grinds";
+import type { Item, WebProduct, WebProductImage, WebProductOption } from "@/lib/erp/types";
 import { Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, TableWrap, act, cx, inputClass, td, tdR, th, thR, toast, toastError } from "../ui";
 
 /* ---------------------------------------------------------------- helpers */
-
-/** "Maison Premium · 250g" → "maison-premium-250g" (Vietnamese accents removed). */
-export function slugify(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[đĐ]/g, "d")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, LIMITS.slug)
-    .replace(/-+$/g, "");
-}
 
 function linkedItem(items: Item[], slug: string): Item | undefined {
   return items.find((i) => i.kind === "finished" && i.productSlug === slug);
 }
 
-function blankProduct(): WebProduct {
+/** The record with its sizes and grinds spelled out (older records have none stored). */
+function editable(p: WebProduct): WebProduct & { options: WebProductOption[] } {
+  return { ...structuredClone(p), options: webOptions(p).map((o) => ({ ...o })), grinds: webGrinds(p) };
+}
+
+function blankProduct(): WebProduct & { options: WebProductOption[] } {
   return {
     id: `web-${Math.random().toString(36).slice(2, 10)}`,
     slug: "",
@@ -46,6 +39,8 @@ function blankProduct(): WebProduct {
     flavorNotes: ["", "", ""],
     spec: { farm: "", region: "Mai Sơn, Sơn La, Vietnam", altitude: "", process: "", roast: "" },
     brewGuides: [],
+    options: [{ key: "", label: "", priceVnd: 0 }],
+    grinds: [],
     published: false,
     sort: 0,
   };
@@ -101,7 +96,7 @@ export function WebsiteView() {
   };
 
   const shown = list.filter((p) => p.published).length;
-  const unlinked = list.filter((p) => p.published && !linkedItem(data.items, p.slug)).length;
+  const unlinked = list.filter((p) => p.published && webOptions(p).some((o) => !linkedItem(data.items, o.key))).length;
 
   return (
     <>
@@ -126,7 +121,7 @@ export function WebsiteView() {
       )}
       {unlinked > 0 && (
         <p className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          {unlinked} sản phẩm đang hiển thị nhưng chưa gắn mặt hàng kho: khách xem được nhưng chưa đặt hàng được.
+          {unlinked} sản phẩm đang hiển thị có khối lượng chưa gắn mặt hàng kho: khách xem được nhưng chưa đặt được khối lượng đó.
           Quản trị gắn mặt hàng trong trang sửa sản phẩm (mục “Bán hàng &amp; kho”) hoặc tại Kho.
         </p>
       )}
@@ -145,7 +140,8 @@ export function WebsiteView() {
             </thead>
             <tbody>
               {list.map((p, idx) => {
-                const item = linkedItem(data.items, p.slug);
+                const opts = webOptions(p).map((o) => ({ ...o, item: linkedItem(data.items, o.key) }));
+                const prices = opts.map((o) => (o.item ? o.item.price : o.priceVnd));
                 const img = p.images[0];
                 return (
                   <tr key={p.id}>
@@ -162,13 +158,25 @@ export function WebsiteView() {
                     </td>
                     <td className={td}><span className="whitespace-nowrap font-mono text-xs text-ink-700">/shop/{p.slug}</span></td>
                     <td className={td}>
-                      {item ? (
-                        <span className="whitespace-nowrap text-sm">{item.sku}{item.active ? "" : <Badge tone="neutral">Ngừng KD</Badge>}</span>
-                      ) : (
-                        <Badge tone="warn">Chưa gắn kho</Badge>
-                      )}
+                      <ul className="grid gap-0.5">
+                        {opts.map((o) => (
+                          <li key={o.key} className="whitespace-nowrap text-sm">
+                            {o.label && <span className="text-ink-500">{o.label}: </span>}
+                            {o.item ? (
+                              <>
+                                {o.item.sku}
+                                {o.item.active ? "" : <Badge tone="neutral">Ngừng KD</Badge>}
+                              </>
+                            ) : (
+                              <Badge tone="warn">Chưa gắn kho</Badge>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </td>
-                    <td className={tdR}>{money(item ? item.price : p.priceVnd)}</td>
+                    <td className={tdR}>
+                      {Math.min(...prices) === Math.max(...prices) ? money(prices[0]) : `${money(Math.min(...prices))} – ${money(Math.max(...prices))}`}
+                    </td>
                     <td className={td}>
                       <button
                         type="button"
@@ -209,12 +217,22 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
   const isNew = id === "new";
   const saved = isNew ? undefined : data.webProducts.find((p) => p.id === id);
 
-  const [draft, setDraft] = useState<WebProduct>(() => {
-    if (saved) return structuredClone(saved);
+  const [draft, setDraft] = useState(() => {
+    if (saved) return editable(saved);
     const source = copyFrom ? data.webProducts.find((p) => p.id === copyFrom) : undefined;
     if (!source) return blankProduct();
     const base = blankProduct();
-    return { ...structuredClone(source), id: base.id, slug: `${source.slug}-copy`.slice(0, LIMITS.slug), published: false, sort: 0, updatedAt: undefined };
+    const copy = editable(source);
+    return {
+      ...copy,
+      id: base.id,
+      slug: `${source.slug}-copy`.slice(0, LIMITS.slug),
+      // New keys are made from the new slug when saving.
+      options: copy.options.map((o) => ({ ...o, key: "" })),
+      published: false,
+      sort: 0,
+      updatedAt: undefined,
+    };
   });
   const [slugTouched, setSlugTouched] = useState(!isNew || Boolean(copyFrom));
   const [saving, setSaving] = useState(false);
@@ -223,10 +241,12 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
   const [uploading, setUploading] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const currentItem = linkedItem(data.items, saved?.slug ?? "");
-  const [itemId, setItemId] = useState(currentItem?.id ?? "");
+  // ERP item linked to each size (same order as draft.options).
+  const linkedIds = (opts: WebProductOption[]) => opts.map((o) => (o.key ? linkedItem(data.items, o.key)?.id ?? "" : ""));
+  const [links, setLinks] = useState<string[]>(() => linkedIds(draft.options));
+  const currentLinks = linkedIds(draft.options);
 
-  const dirty = isNew || JSON.stringify(saved) !== JSON.stringify(draft) || itemId !== (currentItem?.id ?? "");
+  const dirty = isNew || JSON.stringify(saved && editable(saved)) !== JSON.stringify(draft) || links.join() !== currentLinks.join();
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -236,7 +256,7 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
 
   if (!isNew && !saved) return <Empty>Không tìm thấy sản phẩm (có thể đã bị xóa).</Empty>;
 
-  const set = <K extends keyof WebProduct>(k: K, v: WebProduct[K]) =>
+  const set = <K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) =>
     setDraft((d) => {
       const next = { ...d, [k]: v };
       if (!slugTouched && (k === "name" || k === "variant")) next.slug = slugify(`${next.name} ${next.variant}`);
@@ -245,6 +265,16 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
   const setSpec = (k: keyof WebProduct["spec"], v: string) => setDraft((d) => ({ ...d, spec: { ...d.spec, [k]: v } }));
   const setImages = (images: WebProductImage[]) => setDraft((d) => ({ ...d, images }));
   const setGuides = (brewGuides: WebProduct["brewGuides"]) => setDraft((d) => ({ ...d, brewGuides }));
+  const setOption = (i: number, patch: Partial<WebProductOption>) =>
+    setDraft((d) => ({ ...d, options: d.options.map((o, k) => (k === i ? { ...o, ...patch } : o)) }));
+  const addOption = () => {
+    setDraft((d) => ({ ...d, options: [...d.options, { key: "", label: "", priceVnd: d.options[d.options.length - 1]?.priceVnd ?? 0 }] }));
+    setLinks((l) => [...l, ""]);
+  };
+  const removeOption = (i: number) => {
+    setDraft((d) => ({ ...d, options: d.options.filter((_, k) => k !== i) }));
+    setLinks((l) => l.filter((_, k) => k !== i));
+  };
 
   const moveIn = <T,>(list: T[], i: number, dir: -1 | 1): T[] => {
     const j = i + dir;
@@ -283,19 +313,37 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
     if (!draft.name.trim()) return toastError("Nhập tên sản phẩm.");
     if (!SLUG_RE.test(draft.slug)) return toastError("Đường dẫn chỉ gồm chữ thường không dấu, số và dấu gạch ngang.");
     if (draft.published && !draft.images.length) return toastError("Thêm ít nhất một ảnh trước khi hiển thị sản phẩm trên website.");
+    if (draft.options.length > 1 && draft.options.some((o) => !o.label.trim())) return toastError("Nhập tên cho từng khối lượng, ví dụ: 250g.");
+    const chosen = links.filter(Boolean);
+    if (new Set(chosen).size !== chosen.length) return toastError("Mỗi mặt hàng kho chỉ gắn với một khối lượng.");
+    // Keys: a product sold in one size is sold under its own slug; a new size gets slug-label.
+    const options = draft.options.map((o) => {
+      const label = o.label.trim();
+      const key = draft.options.length === 1 && !label ? draft.slug : o.key || slugify(`${draft.slug}-${label}`);
+      return { ...o, label, key };
+    });
     setSaving(true);
     const r = await act(
-      { type: "upsertWebProduct", product: { ...draft, sort: isNew ? 0 : draft.sort }, at: new Date().toISOString() },
+      { type: "upsertWebProduct", product: { ...draft, options, sort: isNew ? 0 : draft.sort }, at: new Date().toISOString() },
       isNew ? "Đã thêm sản phẩm" : "Đã lưu sản phẩm. Website đã cập nhật."
     );
-    if (r && role === "admin" && itemId !== (currentItem?.id ?? "")) {
-      // Link the chosen ERP item to this page (and unlink the previous one).
-      if (currentItem) await act({ type: "upsertItem", item: { ...currentItem, productSlug: undefined } }, `Đã bỏ liên kết ${currentItem.sku}`);
-      const next = data.items.find((i) => i.id === itemId);
-      if (next) await act({ type: "upsertItem", item: { ...next, productSlug: draft.slug } }, `Đã gắn ${next.sku} với /shop/${draft.slug}`);
+    if (r && role === "admin") {
+      // Link each size to the chosen ERP item (and unlink the one it replaces).
+      for (const [i, o] of options.entries()) {
+        const items = useErp.getState().data?.items ?? [];
+        const cur = linkedItem(items, o.key);
+        if ((cur?.id ?? "") === links[i]) continue;
+        if (cur) await act({ type: "upsertItem", item: { ...cur, productSlug: undefined } }, `Đã bỏ liên kết ${cur.sku}`);
+        const next = (useErp.getState().data?.items ?? []).find((it) => it.id === links[i]);
+        if (next) await act({ type: "upsertItem", item: { ...next, productSlug: o.key } }, `Đã gắn ${next.sku} với ${o.label || `/shop/${draft.slug}`}`);
+      }
     }
     setSaving(false);
     if (r && isNew) router.replace(`/admin/website/${r.createdId ?? draft.id}`);
+    else if (r) {
+      const rec = useErp.getState().data?.webProducts.find((p) => p.id === draft.id);
+      if (rec) setDraft(editable(rec));
+    }
   };
 
   const remove = async () => {
@@ -307,7 +355,8 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
   };
 
   const finished = data.items.filter((i) => i.kind === "finished");
-  const chosenItem = data.items.find((i) => i.id === itemId);
+  const ownKeys = new Set(saved ? webOptions(saved).map((o) => o.key) : []);
+  const linkedNow = currentLinks.map((id) => data.items.find((i) => i.id === id)).filter((i): i is Item => Boolean(i));
   const usedSrcs = new Set(draft.images.map((i) => i.src));
   const library = [...new Map(data.webProducts.flatMap((p) => p.images).filter((im) => !usedSrcs.has(im.src)).map((im) => [im.src, im])).values()];
 
@@ -352,8 +401,8 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
               <Field label="Tên sản phẩm">
                 {(fid) => <input id={fid} className={inputClass} maxLength={LIMITS.name} value={draft.name} placeholder="Maison Premium" onChange={(e) => set("name", e.target.value)} />}
               </Field>
-              <Field label="Phân loại / quy cách" hint="Hiện phía trên tên, ví dụ: Washed · Whole Bean · 250g">
-                {(fid) => <input id={fid} className={inputClass} maxLength={LIMITS.variant} value={draft.variant} placeholder="Whole Bean · 250g" onChange={(e) => set("variant", e.target.value)} />}
+              <Field label="Phân loại" hint="Hiện phía trên tên, ví dụ: Washed · Whole Bean. Khối lượng nhập ở mục “Khối lượng & giá”.">
+                {(fid) => <input id={fid} className={inputClass} maxLength={LIMITS.variant} value={draft.variant} placeholder="Whole Bean" onChange={(e) => set("variant", e.target.value)} />}
               </Field>
               <Field label="Đường dẫn" hint={`Trang sản phẩm: /shop/${draft.slug || "…"}${!isNew && saved && saved.slug !== draft.slug ? " — đổi đường dẫn làm link cũ ngừng hoạt động" : ""}`}>
                 {(fid) => (
@@ -481,40 +530,93 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
         </div>
 
         <div className="grid h-fit min-w-0 gap-4">
-          <Card title="Bán hàng & kho">
+          <Card
+            title="Khối lượng & giá"
+            actions={<Button size="sm" disabled={draft.options.length >= LIMITS.options} onClick={addOption}><Plus size={15} /> Thêm khối lượng</Button>}
+          >
             <div className="grid gap-3 p-4">
-              {role === "admin" ? (
-                <Field label="Mặt hàng kho" hint="Giá bán và tồn kho lấy từ mặt hàng này. Chưa gắn thì khách xem được nhưng chưa đặt được.">
-                  {(fid) => (
-                    <select id={fid} className={inputClass} value={itemId} onChange={(e) => setItemId(e.target.value)}>
-                      <option value="">— Chưa gắn —</option>
-                      {finished.map((i) => {
-                        const taken = i.productSlug && i.productSlug !== saved?.slug;
-                        return (
-                          <option key={i.id} value={i.id} disabled={Boolean(taken)}>
-                            {i.sku} · {i.name}{taken ? ` (đang gắn /shop/${i.productSlug})` : ""}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  )}
-                </Field>
-              ) : (
-                <p className="text-sm">
-                  Mặt hàng kho: {currentItem ? <strong>{currentItem.sku} · {currentItem.name}</strong> : <Badge tone="warn">Chưa gắn</Badge>}
-                  <span className="mt-1 block text-xs text-ink-500">Quản trị gắn mặt hàng kho cho sản phẩm.</span>
-                </p>
-              )}
-              {chosenItem ? (
-                <p className="rounded-lg bg-cream-050 px-3 py-2 text-sm">
-                  Giá bán: <strong>{money(chosenItem.price)}</strong>
-                  <span className="block text-xs text-ink-500">Sửa giá tại Kho → {chosenItem.sku}.{chosenItem.active ? "" : " Mặt hàng đang ngừng kinh doanh: sản phẩm bị ẩn khỏi website."}</span>
-                </p>
-              ) : (
-                <Field label="Giá hiển thị (VND)" hint="Dùng khi chưa gắn mặt hàng kho.">
-                  {(fid) => <NumberInput id={fid} value={draft.priceVnd} onChange={(v) => set("priceVnd", v)} />}
-                </Field>
-              )}
+              {draft.options.map((o, i) => {
+                const chosen = data.items.find((it) => it.id === links[i]);
+                return (
+                  <div key={i} className="grid gap-2 rounded-lg border border-line p-3">
+                    <div className="flex items-end gap-1">
+                      <Field label={`Khối lượng ${draft.options.length > 1 ? i + 1 : ""}`.trim()} className="flex-1">
+                        {(fid) => (
+                          <input
+                            id={fid}
+                            className={inputClass}
+                            maxLength={LIMITS.optionLabel}
+                            value={o.label}
+                            placeholder={draft.options.length > 1 ? "250g" : "250g (để trống nếu chỉ bán một loại)"}
+                            onChange={(e) => setOption(i, { label: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      {draft.options.length > 1 && (
+                        <>
+                          <Button size="sm" variant="ghost" className="h-10" aria-label={`Khối lượng ${i + 1} lên`} disabled={i === 0} onClick={() => { setDraft((d) => ({ ...d, options: moveIn(d.options, i, -1) })); setLinks((l) => moveIn(l, i, -1)); }}><ArrowUp size={14} /></Button>
+                          <Button size="sm" variant="ghost" className="h-10" aria-label={`Khối lượng ${i + 1} xuống`} disabled={i === draft.options.length - 1} onClick={() => { setDraft((d) => ({ ...d, options: moveIn(d.options, i, 1) })); setLinks((l) => moveIn(l, i, 1)); }}><ArrowDown size={14} /></Button>
+                          <Button size="sm" variant="ghost" className="h-10" aria-label={`Bỏ khối lượng ${i + 1}`} onClick={() => removeOption(i)}><Trash2 size={14} /></Button>
+                        </>
+                      )}
+                    </div>
+                    {role === "admin" ? (
+                      <Field label="Mặt hàng kho">
+                        {(fid) => (
+                          <select id={fid} className={inputClass} value={links[i] ?? ""} onChange={(e) => setLinks((l) => l.map((x, k) => (k === i ? e.target.value : x)))}>
+                            <option value="">— Chưa gắn —</option>
+                            {finished.map((it) => {
+                              const taken = it.productSlug && !ownKeys.has(it.productSlug);
+                              return (
+                                <option key={it.id} value={it.id} disabled={Boolean(taken)}>
+                                  {it.sku} · {it.name}{taken ? ` (đang gắn ${it.productSlug})` : ""}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+                      </Field>
+                    ) : (
+                      <p className="text-sm">
+                        Mặt hàng kho: {chosen ? <strong>{chosen.sku} · {chosen.name}</strong> : <Badge tone="warn">Chưa gắn</Badge>}
+                      </p>
+                    )}
+                    {chosen ? (
+                      <p className="rounded-lg bg-cream-050 px-3 py-2 text-sm">
+                        Giá bán: <strong>{money(chosen.price)}</strong>
+                        <span className="block text-xs text-ink-500">Sửa giá tại Kho → {chosen.sku}.{chosen.active ? "" : " Mặt hàng đang ngừng kinh doanh: khối lượng này bị ẩn khỏi website."}</span>
+                      </p>
+                    ) : (
+                      <Field label="Giá hiển thị (VND)" hint="Dùng khi chưa gắn mặt hàng kho; chưa gắn thì khách chưa đặt được.">
+                        {(fid) => <NumberInput id={fid} value={o.priceVnd} onChange={(v) => setOption(i, { priceVnd: v })} />}
+                      </Field>
+                    )}
+                  </div>
+                );
+              })}
+              <p className="text-xs text-ink-500">
+                Mỗi khối lượng là một mặt hàng kho riêng (giá và tồn kho riêng). Khách chọn khối lượng ngay trên trang sản phẩm.
+                {role === "admin" ? "" : " Quản trị gắn mặt hàng kho."}
+              </p>
+            </div>
+          </Card>
+
+          <Card title="Mức xay">
+            <div className="grid gap-2 p-4">
+              {GRINDS.map((g) => (
+                <label key={g} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-green-700"
+                    checked={(draft.grinds ?? []).includes(g)}
+                    onChange={(e) => set("grinds", GRINDS.filter((x) => (x === g ? e.target.checked : (draft.grinds ?? []).includes(x))))}
+                  />
+                  {GRIND_LABELS.vi[g]}
+                </label>
+              ))}
+              <p className="text-xs text-ink-500">
+                Khách chọn một mức xay khi mua; mức xay ghi trên đơn hàng để xay khi đóng gói (không tách tồn kho). Bỏ chọn hết nếu sản phẩm không có lựa chọn xay (ví dụ túi lọc).
+              </p>
             </div>
           </Card>
 
@@ -567,7 +669,7 @@ export function WebProductEditor({ id, copyFrom }: { id: string; copyFrom?: stri
       >
         <p className="text-sm">
           Trang <span className="font-mono">/shop/{saved?.slug}</span> sẽ ngừng hoạt động và sản phẩm biến mất khỏi Cửa hàng.
-          {currentItem ? ` Mặt hàng kho ${currentItem.sku} vẫn giữ nguyên tồn kho và lịch sử, chỉ bỏ liên kết với website.` : ""}
+          {linkedNow.length ? ` Mặt hàng kho ${linkedNow.map((i) => i.sku).join(", ")} vẫn giữ nguyên tồn kho và lịch sử, chỉ bỏ liên kết với website.` : ""}
         </p>
         <p className="mt-2 text-sm text-ink-500">Muốn tạm ngừng bán? Hãy bỏ “Hiển thị trên website” thay vì xóa.</p>
       </Modal>

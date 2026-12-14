@@ -6,7 +6,8 @@ import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { Container } from "@/components/Container";
 import { QuantityStepper } from "@/components/QuantityStepper";
-import { useCartStore, cartSubtotal } from "@/lib/cart-store";
+import { useCartStore, cartSubtotal, lineId, quantityOf } from "@/lib/cart-store";
+import { defaultGrind, GRIND_LABELS } from "@/lib/grinds";
 import { formatVnd } from "@/lib/format";
 import { localeHref, type Dictionary, type Locale } from "@/lib/i18n";
 import { useCanBuy, useLivePrice, useProductCard, useStoreCatalog } from "@/components/StoreCatalogProvider";
@@ -49,8 +50,10 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
             {items.map((line) => {
               const product = productCard(line.slug);
               if (!product) return null;
+              const id = lineId(line);
+              const grind = line.grind ?? defaultGrind(product.grinds);
               return (
-                <li key={line.slug} className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center">
+                <li key={id} className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center">
                   <div className="relative h-24 w-24 shrink-0 rounded-md bg-cream-200">
                     <Image
                       src={product.image}
@@ -63,13 +66,14 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
                   <div className="flex-1">
                     <p className="font-display text-heading-md text-green-700">{product.name}</p>
                     <p className="text-body-sm text-ink-500">{product.variant}</p>
-                    {!canBuy(line.slug, line.quantity) && (
+                      {grind && <p className="text-body-sm text-ink-500">{GRIND_LABELS[locale][grind]}</p>}
+                    {!canBuy(line.slug, quantityOf(items, line.slug)) && (
                       <p className="text-body-sm font-medium text-flag-red">{dict.soldOut}</p>
                     )}
                   </div>
                   <QuantityStepper
                     quantity={line.quantity}
-                    onChange={(next) => setQuantity(line.slug, next)}
+                    onChange={(next) => setQuantity(id, next)}
                     label={dict.quantityLabel}
                   />
                   <p className="w-28 text-right text-body-md font-medium text-ink-900">
@@ -77,7 +81,7 @@ export function CartView({ locale, dict }: { locale: Locale; dict: Dictionary["c
                   </p>
                   <button
                     type="button"
-                    onClick={() => removeItem(line.slug)}
+                    onClick={() => removeItem(id)}
                     aria-label={dict.remove}
                     className="flex h-11 w-11 items-center justify-center rounded-full text-ink-500 hover:text-green-700"
                   >

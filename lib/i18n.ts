@@ -105,6 +105,10 @@ export interface Dictionary {
     addToCart: string;
     vatNote: string;
     soldOut: string;
+    /** Lowest price of a product sold in several sizes; {price} is replaced. */
+    fromPrice: string;
+    /** Button on a card whose product needs a size or grind picked first. */
+    chooseOptions: string;
   };
   product: {
     addToCart: string;
@@ -123,6 +127,8 @@ export interface Dictionary {
     breadcrumbShop: string;
     prevImageLabel: string;
     nextImageLabel: string;
+    sizeLabel: string;
+    grindLabel: string;
   };
   cart: {
     title: string;
@@ -332,6 +338,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       addToCart: "Add to cart",
       vatNote: "VAT included",
       soldOut: "Sold out",
+      fromPrice: "From {price}",
+      chooseOptions: "Choose options",
     },
     product: {
       addToCart: "Add to cart",
@@ -350,6 +358,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       breadcrumbShop: "Shop",
       prevImageLabel: "Previous image",
       nextImageLabel: "Next image",
+      sizeLabel: "Size",
+      grindLabel: "Grind",
     },
     cart: {
       title: "Your cart",
@@ -578,6 +588,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       addToCart: "Thêm vào giỏ",
       vatNote: "Đã bao gồm VAT",
       soldOut: "Tạm hết hàng",
+      fromPrice: "Từ {price}",
+      chooseOptions: "Chọn khối lượng",
     },
     product: {
       addToCart: "Thêm vào giỏ",
@@ -596,6 +608,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       breadcrumbShop: "Cửa hàng",
       prevImageLabel: "Ảnh trước",
       nextImageLabel: "Ảnh tiếp theo",
+      sizeLabel: "Khối lượng",
+      grindLabel: "Mức xay",
     },
     cart: {
       title: "Giỏ hàng của bạn",
@@ -817,6 +831,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       addToCart: "加入购物车",
       vatNote: "含增值税",
       soldOut: "暂时售罄",
+      fromPrice: "{price} 起",
+      chooseOptions: "选择规格",
     },
     product: {
       addToCart: "加入购物车",
@@ -835,6 +851,8 @@ export const dictionaries: Record<Locale, Dictionary> = {
       breadcrumbShop: "商店",
       prevImageLabel: "上一张图片",
       nextImageLabel: "下一张图片",
+      sizeLabel: "规格",
+      grindLabel: "研磨",
     },
     cart: {
       title: "您的购物车",

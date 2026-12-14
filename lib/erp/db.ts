@@ -5,8 +5,8 @@ import { assemble, COLLECTIONS, diffData, metaOf, type Collection, type Delta, t
 import { ErpError } from "./ops";
 import { commandDenial, type Role } from "./permissions";
 import { blankData } from "./seed";
-import { defaultWebProducts } from "./web";
-import type { ErpData } from "./types";
+import { defaultWebProducts, mergeSizeProducts } from "./web";
+import type { ErpData, WebProduct } from "./types";
 
 /**
  * Shared storage in PostgreSQL.
@@ -237,6 +237,21 @@ create table if not exists erp_media (
 );`);
       const [m] = await tx<{ version: number }[]>`select version from erp_meta where id = 1`;
       await writeRows(tx, "webProducts", defaultWebProducts() as unknown as ErpRecord[], m?.version ?? 0);
+    },
+  },
+  {
+    // Sizes: the 250g / 500g / 1kg pages of a coffee become one product with a size
+    // choice (and a grind choice). The ERP items keep their links: each size's key
+    // is the old page's slug. Bumps the version so open browsers pick it up.
+    id: "006_web_product_sizes",
+    run: async (tx) => {
+      const rows = await tx<{ data: WebProduct }[]>`select data from erp_web_products where not deleted order by seq`;
+      const { upsert, remove } = mergeSizeProducts(rows.map((r) => r.data));
+      if (!upsert.length) return;
+      const [m] = await tx<{ version: number }[]>`update erp_meta set version = version + 1, updated_at = now() where id = 1 returning version`;
+      const version = m?.version ?? 0;
+      await writeRows(tx, "webProducts", upsert as unknown as ErpRecord[], version);
+      await tombstone(tx, "webProducts", remove, version);
     },
   },
 ];

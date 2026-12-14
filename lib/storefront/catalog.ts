@@ -5,7 +5,7 @@ import { availableQty, storeSettings } from "@/lib/erp/ops";
 import { vnToday } from "@/lib/erp/format";
 import type { ErpData } from "@/lib/erp/types";
 import { toProduct, publishedProducts } from "@/lib/erp/web";
-import { products as staticProducts, type Product } from "@/lib/products";
+import { optionCards, products as staticProducts, type OptionCard, type Product } from "@/lib/products";
 
 /** Cache tag for everything the website reads from the ERP. Revalidated after every ERP change. */
 export const CATALOG_TAG = "erp-catalog";
@@ -18,22 +18,14 @@ export interface CatalogEntry {
   available: number;
 }
 
-/** What the cart and checkout need to show a product line. */
-export interface ProductCard {
-  name: string;
-  variant: string;
-  image: string;
-  imageAlt: string;
-  priceVnd: number;
-  /** Listed on the website (Admin → Website). */
-  published: boolean;
-}
+export type { OptionCard as ProductCard } from "@/lib/products";
 
 /** What the website shows from the ERP — plain JSON so it can be passed to client components. */
 export interface StoreCatalog {
+  /** By size key (Item.productSlug). */
   entries: Record<string, CatalogEntry>;
-  /** Every website product by slug, hidden ones included (a cart may still hold them). */
-  cards: Record<string, ProductCard>;
+  /** Every size of every website product by key, hidden ones included (a cart may still hold them). */
+  cards: Record<string, OptionCard>;
   online: boolean;
   allowBackorder: boolean;
   shippingFee: number;
@@ -49,11 +41,7 @@ export function catalogFromData(data: ErpData): StoreCatalog {
     if (item.kind !== "finished" || !item.productSlug) continue;
     entries[item.productSlug] = { price: item.price, active: item.active, available: availableQty(data, item.id, today) };
   }
-  const cards: Record<string, ProductCard> = {};
-  for (const w of data.webProducts ?? []) {
-    const p = toProduct(w);
-    cards[w.slug] = { name: p.name, variant: p.variant, image: p.image, imageAlt: p.imageAlt, priceVnd: p.priceVnd, published: w.published };
-  }
+  const cards = optionCards((data.webProducts ?? []).map((w) => ({ ...toProduct(w), published: w.published })));
   return {
     entries,
     cards,
@@ -67,7 +55,7 @@ export function catalogFromData(data: ErpData): StoreCatalog {
 
 const cachedCatalog = unstable_cache(
   async () => catalogFromData((await readState()).data),
-  ["erp-store-catalog-v1"],
+  ["erp-store-catalog-v2"],
   { tags: [CATALOG_TAG], revalidate: 300 }
 );
 
@@ -105,7 +93,7 @@ export function productsFromData(data: ErpData): Product[] {
 
 const cachedProducts = unstable_cache(
   async () => productsFromData((await readState()).data),
-  ["erp-web-products-v1"],
+  ["erp-web-products-v2"],
   { tags: [CATALOG_TAG], revalidate: 300 }
 );
 

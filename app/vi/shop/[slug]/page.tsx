@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { ProductView } from "@/components/shop/ProductView";
 import { getWebProducts } from "@/lib/storefront/catalog";
-import { getStoreProduct } from "@/lib/storefront/products";
+import { getPageForOption, getStoreProduct } from "@/lib/storefront/products";
 import { breadcrumbJsonLd, productJsonLd } from "@/lib/json-ld";
 import { formatVnd } from "@/lib/format";
 
@@ -48,7 +48,12 @@ export async function generateMetadata({
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const product = await getStoreProduct(slug);
-  if (!product) notFound();
+  if (!product) {
+    // Old per-size pages (/shop/whole-bean-250g) now live on their product's page.
+    const page = await getPageForOption(slug);
+    if (page) permanentRedirect(`/vi/shop/${page}?size=${encodeURIComponent(slug)}`);
+    notFound();
+  }
 
   return (
     <>

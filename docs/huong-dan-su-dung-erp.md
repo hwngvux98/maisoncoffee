@@ -67,13 +67,15 @@ Mọi thao tác được ghi vào **Nhật ký thao tác** kèm đúng tên tài
 
 ### 1.6 Sản phẩm trên website (menu **Website**)
 Trang **Cửa hàng** (`/shop`) lấy nội dung trực tiếp từ đây; bấm **Lưu** là website cập nhật ngay, không cần lập trình viên.
-- **Thêm sản phẩm**: **Website → Thêm sản phẩm** → điền tên, phân loại (ví dụ `Washed · Whole Bean · 250g`), đường dẫn tự tạo từ tên (sửa được), nhãn trên ảnh (Bestseller, Mới…), hương vị (tối đa 5), thông số, hướng dẫn pha → **Lưu sản phẩm**. Sản phẩm mới ở trạng thái **ẩn**: kiểm tra xong mới tích **Hiển thị trên website**.
+- **Thêm sản phẩm**: **Website → Thêm sản phẩm** → điền tên, phân loại (ví dụ `Washed · Whole Bean`), đường dẫn tự tạo từ tên (sửa được), nhãn trên ảnh (Bestseller, Mới…), hương vị (tối đa 5), thông số, hướng dẫn pha → **Lưu sản phẩm**. Sản phẩm mới ở trạng thái **ẩn**: kiểm tra xong mới tích **Hiển thị trên website**.
 - **Ảnh**: **Tải ảnh lên** (JPG/PNG/WebP, chọn nhiều ảnh một lúc, ảnh lớn tự thu nhỏ còn tối đa 2000px và chuyển sang WebP) hoặc **Ảnh có sẵn** để dùng lại ảnh đã có. **Ảnh đầu tiên là ảnh chính** (thẻ sản phẩm, giỏ hàng, khi chia sẻ link); dùng mũi tên hoặc ★ để đổi thứ tự, ✕ để bỏ ảnh. Điền *mô tả ảnh* để Google hiểu ảnh.
 - **Sửa**: bấm vào sản phẩm trong danh sách → sửa → **Lưu thay đổi**. Thoát khi chưa lưu, trình duyệt sẽ hỏi lại. Đổi **đường dẫn** làm link cũ (đã chia sẻ, Google) ngừng hoạt động: hạn chế đổi.
 - **Ẩn/hiện, thứ tự**: ở danh sách, bấm biểu tượng con mắt để ẩn/hiện; mũi tên lên/xuống để đổi thứ tự trên trang Cửa hàng.
-- **Nhân bản**: tạo nhanh quy cách khác (250g → 500g) từ sản phẩm có sẵn, rồi sửa tên/đường dẫn/giá.
+- **Nhân bản**: tạo nhanh sản phẩm tương tự (ví dụ dòng cà phê mới) từ sản phẩm có sẵn, rồi sửa tên/đường dẫn/khối lượng.
 - **Xóa**: **Xóa** trong trang sản phẩm. Trang sản phẩm biến mất khỏi website; mặt hàng kho gắn với nó được gỡ liên kết (không mất tồn kho, đơn cũ vẫn giữ). Muốn tạm ngừng bán thì nên **ẩn** thay vì xóa.
-- **Giá & đặt hàng**: giá bán và tồn kho lấy từ **mặt hàng kho** được gắn (Quản trị gắn ở mục *Bán hàng & kho* trong trang sản phẩm, hoặc ở Kho). **Sản phẩm chưa gắn mặt hàng kho: khách xem được nhưng nút mua hiện "Sold out"**. Giá sửa ở **Kho**, không sửa ở đây.
+- **Khối lượng & giá**: một sản phẩm có thể bán nhiều khối lượng (250g, 500g, 1kg…) trên cùng một trang; khách chọn khối lượng, giá đổi theo. Bấm **Thêm khối lượng** để thêm, thùng rác để bỏ, mũi tên để đổi thứ tự. Mỗi khối lượng là **một mặt hàng kho riêng** (giá và tồn kho riêng): Quản trị chọn *Mặt hàng kho* cho từng khối lượng. **Khối lượng chưa gắn mặt hàng kho: khách xem được nhưng không chọn mua được** (nút gạch ngang, hiện "Tạm hết hàng"). Giá sửa ở **Kho**, không sửa ở đây. Sản phẩm chỉ bán một loại (ví dụ hộp drip) thì để trống tên khối lượng.
+- **Mức xay**: tích các mức khách được chọn (Nguyên hạt, Filter, Cold brew, Espresso). Mức xay **không tách tồn kho**: đơn website ghi mức xay ngay dưới tên sản phẩm (ví dụ *Xay Espresso*) để xay khi đóng gói. Bỏ tích hết nếu sản phẩm không có lựa chọn xay.
+- Link cũ của từng khối lượng (ví dụ `/shop/whole-bean-500g`) tự chuyển sang trang sản phẩm với khối lượng đó được chọn sẵn.
 - Nội dung dùng chung cho cả 3 ngôn ngữ (EN/VI/ZH) nên viết bằng tiếng Anh như các sản phẩm hiện có.
 
 ### 1.7 Không được làm

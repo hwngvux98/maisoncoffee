@@ -9,6 +9,7 @@ import type { Order } from "@/lib/erp/types";
 import { orderTotals, storeSettings } from "@/lib/erp/ops";
 import { CATALOG_TAG } from "@/lib/storefront/catalog";
 import { CONTACT_EMAIL, emailFrom } from "@/lib/site";
+import { GRIND_ERP_LABELS, GRINDS, type Grind } from "@/lib/grinds";
 
 /**
  * Website checkout → ERP order. This is a public Server Function (anyone can
@@ -25,7 +26,13 @@ const orderSchema = z.object({
   note: z.string().trim().max(1000),
   payment: z.enum(["cod", "bank"]),
   lines: z
-    .array(z.object({ slug: z.string().min(1).max(80), qty: z.number().int().min(1).max(100) }))
+    .array(
+      z.object({
+        slug: z.string().min(1).max(80),
+        qty: z.number().int().min(1).max(100),
+        grind: z.enum(GRINDS as [Grind, ...Grind[]]).optional(),
+      })
+    )
     .min(1)
     .max(30),
   /** Honeypot: hidden from people, filled in by naive bots. */
@@ -117,7 +124,7 @@ async function notifyShop(code: string, input: z.output<typeof orderSchema>, tot
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return;
   try {
-    const lines = input.lines.map((l) => `- ${l.slug} × ${l.qty}`).join("\n");
+    const lines = input.lines.map((l) => `- ${l.slug}${l.grind ? ` (${GRIND_ERP_LABELS[l.grind]})` : ""} × ${l.qty}`).join("\n");
     const { error } = await new Resend(apiKey).emails.send({
       from: emailFrom("Maison Coffee Orders", "orders"),
       to,
