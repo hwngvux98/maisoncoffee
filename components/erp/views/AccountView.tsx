@@ -15,6 +15,7 @@ const SECTION_LABELS: Record<Exclude<Section, "account">, string> = {
   purchases: "Mua hàng",
   finance: "Tài chính",
   accounting: "Kế toán",
+  claims: "Đề nghị thanh toán",
   settings: "Cài đặt",
   website: "Website",
 };

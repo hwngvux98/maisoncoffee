@@ -8,15 +8,20 @@ import type {
   CashAccount,
   CashVoucher,
   Customer,
+  ExpenseClaim,
+  ExpenseClaimLine,
   ErpData,
   ISODate,
   Item,
+  JournalVoucher,
+  JournalVoucherLine,
   Lot,
   LotSource,
   Order,
   OrderLine,
   OrderStatus,
   Purchase,
+  PurchaseInvoice,
   PurchaseLine,
   ProductionBatch,
   ProductionInput,
@@ -31,6 +36,7 @@ import type {
   WebProduct,
 } from "./types";
 import { addDays } from "./format";
+import { accountOf, CLAIM_ACCOUNTS, DOCUMENT_ACCOUNTS, VAT_RATES } from "./accounts";
 import { defaultGrind, GRIND_ERP_LABELS, isGrind, type Grind } from "@/lib/grinds";
 
 let uidCounter = 0;
@@ -317,8 +323,12 @@ export function upsertSupplier(
   input: Omit<Supplier, "code" | "id"> & Partial<Pick<Supplier, "id" | "code">>
 ): [ErpData, Supplier] {
   if (!input.name.trim()) fail("Tên nhà cung cấp không được để trống.");
+  if (input.kind && input.kind !== "company" && input.kind !== "farmer") fail("Loại nhà cung cấp không hợp lệ.");
   if (input.id && data.suppliers.some((s) => s.id === input.id)) {
-    const updated = { ...(data.suppliers.find((s) => s.id === input.id) as Supplier), ...input } as Supplier;
+    const current = data.suppliers.find((s) => s.id === input.id) as Supplier;
+    if (input.kind && input.kind !== (current.kind ?? "company") && data.purchases.some((p) => p.supplierId === input.id && p.status !== "cancelled"))
+      fail("Nhà cung cấp đã có phiếu mua, không đổi được loại (doanh nghiệp / nông hộ).");
+    const updated = { ...current, ...input } as Supplier;
     return [
       { ...data, suppliers: data.suppliers.map((s) => (s.id === input.id ? updated : s)) },
       updated,
@@ -490,8 +500,32 @@ export function orderPaid(data: ErpData, orderId: string): number {
 
 /* --------------------------------------------------------------- purchases */
 
-export function purchaseTotal(p: Pick<Purchase, "lines">): number {
+/** Goods value before VAT. */
+export function purchaseSubtotal(p: Pick<Purchase, "lines">): number {
   return round(p.lines.reduce((s, l) => s + l.qty * l.unitCost, 0));
+}
+
+/** Input VAT on the supplier's invoice (TK 133). */
+export function purchaseVat(p: Pick<Purchase, "lines" | "vatRate">): number {
+  return round((purchaseSubtotal(p) * (p.vatRate ?? 0)) / 100);
+}
+
+/** What is owed to the supplier: goods plus VAT. */
+export function purchaseTotal(p: Pick<Purchase, "lines" | "vatRate">): number {
+  return purchaseSubtotal(p) + purchaseVat(p);
+}
+
+export function supplierKind(s: Pick<Supplier, "kind"> | undefined): "company" | "farmer" {
+  return s?.kind === "farmer" ? "farmer" : "company";
+}
+
+export interface PurchaseInput {
+  date: ISODate;
+  supplierId: string;
+  lines: PurchaseLine[];
+  note: string;
+  vatRate?: number;
+  invoice?: PurchaseInvoice;
 }
 
 export function purchasePaid(data: ErpData, purchaseId: string): number {
@@ -499,21 +533,37 @@ export function purchasePaid(data: ErpData, purchaseId: string): number {
   for (const v of data.vouchers)
     if (v.refType === "purchase" && v.refId === purchaseId)
       s += v.direction === "out" ? v.amount : -v.amount;
+  // Paid by someone out of their own pocket (approved đề nghị thanh toán).
+  for (const c of data.expenseClaims ?? [])
+    if (c.purchaseId === purchaseId && claimPosted(c)) s += c.purchaseAmount ?? 0;
   return s;
 }
 
-export function createPurchase(
-  data: ErpData,
-  input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }
-): [ErpData, Purchase] {
-  if (!data.suppliers.some((s) => s.id === input.supplierId)) fail("Vui lòng chọn nhà cung cấp.");
+export function createPurchase(data: ErpData, input: PurchaseInput): [ErpData, Purchase] {
+  const supplier = data.suppliers.find((s) => s.id === input.supplierId) ?? fail("Vui lòng chọn nhà cung cấp.");
   if (input.lines.length === 0) fail("Phiếu nhập phải có ít nhất 1 dòng.");
   for (const l of input.lines) {
     if (!(l.qty > 0)) fail("Số lượng phải lớn hơn 0.");
     if (l.unitCost < 0) fail("Đơn giá không hợp lệ.");
   }
+  const vatRate = Number(input.vatRate ?? 0);
+  if (!(VAT_RATES as readonly number[]).includes(vatRate)) fail("Thuế suất GTGT phải là 0%, 5%, 8% hoặc 10%.");
+  const invoice = input.invoice && input.invoice.no.trim()
+    ? { no: input.invoice.no.trim(), symbol: input.invoice.symbol.trim(), date: input.invoice.date || input.date }
+    : undefined;
+  if (supplierKind(supplier) === "farmer") {
+    // Bought straight from the grower: no invoice, no input VAT; it goes on the purchase register.
+    if (vatRate || invoice) fail("Mua của nông hộ không có hóa đơn và thuế GTGT đầu vào; phiếu sẽ vào bảng kê thu mua 01/TNDN.");
+  } else if (vatRate && !invoice) {
+    fail("Có thuế GTGT đầu vào thì phải nhập số hóa đơn của người bán.");
+  }
   const [code, counters] = nextCode(data, "PN");
-  const purchase: Purchase = { ...input, id: uid("po"), code, status: "ordered" };
+  const purchase: Purchase = {
+    date: input.date, supplierId: input.supplierId, lines: input.lines, note: input.note,
+    id: uid("po"), code, status: "ordered",
+    ...(vatRate ? { vatRate } : {}),
+    ...(invoice ? { invoice } : {}),
+  };
   return [{ ...data, counters, purchases: [...data.purchases, purchase] }, purchase];
 }
 
@@ -829,6 +879,16 @@ export function createVoucher(data: ErpData, input: VoucherInput): [ErpData, Cas
     const due = purchaseTotal(p) - purchasePaid(data, p.id);
     if (input.amount > due + 0.5) fail("Số tiền vượt quá công nợ còn lại với nhà cung cấp.");
   }
+  const person = PERSON_CATEGORIES[input.category];
+  if (person) {
+    if (input.direction !== person.direction) fail(`${person.label} phải là phiếu ${person.direction === "in" ? "thu" : "chi"}.`);
+    if (!input.party.trim()) fail(`Vui lòng nhập tên người ${person.who}.`);
+    const bal = personBalance(data, input.party);
+    if (input.category === "reimbursement" && input.amount > bal.owed + 0.5)
+      fail(`Công ty chỉ còn nợ ${input.party.trim()} ${bal.owed.toLocaleString("vi-VN")}đ (đề nghị thanh toán đã duyệt chưa hoàn).`);
+    if (input.category === "advance_return" && input.amount > bal.advance + 0.5)
+      fail(`${input.party.trim()} chỉ còn tạm ứng ${bal.advance.toLocaleString("vi-VN")}đ chưa quyết toán.`);
+  }
   if (input.direction === "out") {
     const bal = cashBalance(data, input.accountId);
     if (bal < input.amount) fail("Số dư tài khoản không đủ để chi.");
@@ -920,6 +980,339 @@ export function voidVoucher(
     },
     reversals,
   ];
+}
+
+/* ------------------------------------------------------- journal vouchers */
+
+export interface JournalInput {
+  date: ISODate;
+  description: string;
+  lines: JournalVoucherLine[];
+}
+
+/** Who sends a command, as stamped by the server (never taken from the browser). */
+export interface Signer {
+  id?: string;
+  name: string;
+}
+
+function sameSigner(a: { id?: string; name: string }, b: Signer): boolean {
+  return a.id && b.id ? a.id === b.id : a.name === b.name;
+}
+
+function cleanJournalLines(lines: JournalVoucherLine[]): JournalVoucherLine[] {
+  if (!Array.isArray(lines)) fail("Phiếu kế toán không hợp lệ.");
+  const out: JournalVoucherLine[] = [];
+  for (const l of lines) {
+    const debit = round(Number(l.debit) || 0);
+    const credit = round(Number(l.credit) || 0);
+    if (!debit && !credit) continue;
+    const account = String(l.account ?? "").trim();
+    const acc = accountOf(account) ?? fail(`Tài khoản ${account || "(trống)"} không có trong hệ thống tài khoản.`);
+    if (DOCUMENT_ACCOUNTS[account]) fail(`TK ${account} (${acc.name}) được ghi qua ${DOCUMENT_ACCOUNTS[account]}, không ghi bằng phiếu kế toán.`);
+    if (debit < 0 || credit < 0) fail("Số tiền không được âm.");
+    if (debit && credit) fail(`Mỗi dòng chỉ ghi Nợ hoặc Có (TK ${account}).`);
+    const note = String(l.note ?? "").trim();
+    out.push({ account, debit, credit, ...(note ? { note } : {}) });
+  }
+  if (out.length < 2) fail("Phiếu kế toán cần ít nhất 2 dòng có số tiền.");
+  const d = out.reduce((s, l) => s + l.debit, 0);
+  const c = out.reduce((s, l) => s + l.credit, 0);
+  if (d !== c) fail(`Tổng Nợ (${d.toLocaleString("vi-VN")}) phải bằng tổng Có (${c.toLocaleString("vi-VN")}).`);
+  return out;
+}
+
+/** Prepare a manual journal voucher. It stays a draft until someone else approves it. */
+export function createJournalVoucher(data: ErpData, input: JournalInput, by: Signer, at: string): [ErpData, JournalVoucher] {
+  if (!input.date) fail("Vui lòng chọn ngày chứng từ.");
+  assertOpen(data, input.date, "Phiếu kế toán");
+  const description = String(input.description ?? "").trim();
+  if (!description) fail("Vui lòng nhập diễn giải.");
+  const lines = cleanJournalLines(input.lines);
+  const [code, counters] = nextCode(data, "PKT");
+  const j: JournalVoucher = {
+    id: uid("jv"), code, date: input.date, description, lines, status: "draft",
+    preparedBy: by.name, preparedAt: at, ...(by.id ? { preparedById: by.id } : {}),
+  };
+  return [{ ...data, counters, journalVouchers: [...(data.journalVouchers ?? []), j] }, j];
+}
+
+/** Approve (post) a draft. The preparer may not approve their own voucher. */
+export function approveJournalVoucher(data: ErpData, id: string, by: Signer, at: string): ErpData {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "draft") fail(`Phiếu ${j.code} đã được duyệt.`);
+  if (sameSigner({ id: j.preparedById, name: j.preparedBy }, by)) fail("Người lập phiếu không được tự duyệt phiếu của mình.");
+  assertOpen(data, j.date, "Phiếu kế toán");
+  return {
+    ...data,
+    journalVouchers: data.journalVouchers.map((x) =>
+      x.id === id ? { ...x, status: "approved", approvedBy: by.name, approvedAt: at, ...(by.id ? { approvedById: by.id } : {}) } : x
+    ),
+  };
+}
+
+/** Throw away a draft (never posted, so nothing to reverse). */
+export function deleteJournalDraft(data: ErpData, id: string): ErpData {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "draft") fail("Phiếu đã duyệt không xóa được; hãy hủy bằng phiếu đảo.");
+  return { ...data, journalVouchers: data.journalVouchers.filter((x) => x.id !== id) };
+}
+
+/**
+ * Cancel an approved voucher with a reversing voucher (debits and credits
+ * swapped) on `date`. The reversal is approved by whoever cancels, so the
+ * books net to zero at once; the original stays, marked as cancelled.
+ */
+export function voidJournalVoucher(
+  data: ErpData,
+  input: { id: string; date: ISODate; reason: string },
+  by: Signer,
+  at: string
+): [ErpData, JournalVoucher] {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === input.id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "approved") fail("Chỉ hủy được phiếu đã duyệt; phiếu nháp thì xóa.");
+  if (j.reversalOf) fail("Đây là phiếu đảo, không hủy được.");
+  if (j.voidedBy) fail(`Phiếu ${j.code} đã được hủy trước đó.`);
+  const reason = String(input.reason ?? "").trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy phiếu.");
+  if (input.date < j.date) fail("Ngày hủy không được trước ngày chứng từ.");
+  assertOpen(data, input.date, "Ngày hủy phiếu");
+  const [code, counters] = nextCode(data, "PKT");
+  const r: JournalVoucher = {
+    id: uid("jv"), code, date: input.date, description: `Hủy phiếu ${j.code}: ${reason}`,
+    lines: j.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
+    status: "approved", reversalOf: j.id,
+    preparedBy: by.name, preparedAt: at, approvedBy: by.name, approvedAt: at,
+    ...(by.id ? { preparedById: by.id, approvedById: by.id } : {}),
+  };
+  return [
+    {
+      ...data,
+      counters,
+      journalVouchers: [...data.journalVouchers.map((x) => (x.id === j.id ? { ...x, voidedBy: r.id, voidReason: reason } : x)), r],
+    },
+    r,
+  ];
+}
+
+/* ------------------------------------------- đề nghị thanh toán / hoàn ứng */
+
+/** Vouchers that move money between the company and one person (party). */
+export const PERSON_CATEGORIES: Partial<Record<VoucherCategory, { direction: "in" | "out"; label: string; who: string }>> = {
+  advance_out: { direction: "out", label: "Chi tạm ứng", who: "nhận tạm ứng" },
+  advance_return: { direction: "in", label: "Thu hoàn tạm ứng", who: "nộp lại tiền" },
+  reimbursement: { direction: "out", label: "Chi hoàn ứng", who: "được hoàn tiền" },
+};
+
+/** Compare people by name: case, accents kept, spaces collapsed. */
+export function personKey(name: string): string {
+  return String(name ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+}
+
+export interface ClaimInput {
+  date: ISODate;
+  employee: string;
+  description: string;
+  seller: string;
+  sellerTaxCode?: string;
+  paidBy: "cash" | "bank";
+  lines: ExpenseClaimLine[];
+  purchaseId?: string;
+  purchaseAmount?: number;
+  invoice?: PurchaseInvoice;
+}
+
+export function claimLineVat(l: Pick<ExpenseClaimLine, "amount" | "vatRate">): number {
+  return Math.round((l.amount * (l.vatRate ?? 0)) / 100);
+}
+
+export function claimTotals(c: Pick<ExpenseClaim, "lines" | "purchaseAmount">) {
+  const subtotal = c.lines.reduce((t, l) => t + l.amount, 0);
+  const vat = c.lines.reduce((t, l) => t + claimLineVat(l), 0);
+  const purchase = c.purchaseAmount ?? 0;
+  return { subtotal, vat, purchase, total: subtotal + vat + purchase };
+}
+
+/** Approved and not cancelled: in the books and in the person's balance. */
+export function claimPosted(c: ExpenseClaim): boolean {
+  return c.status === "approved" && !c.voidedAt;
+}
+
+export interface PersonBalance {
+  name: string;
+  /** Advances paid out and not yet settled (141, owed by the person). */
+  advance: number;
+  /** Spent for the company and not yet paid back (338, owed to the person). */
+  owed: number;
+  /** Oldest day still open, for ageing. */
+  since?: ISODate;
+}
+
+/** Open advance and amount owed for every person with a claim or advance. */
+export function personBalances(data: ErpData): PersonBalance[] {
+  const map = new Map<string, PersonBalance & { first: Record<"a" | "o", ISODate | undefined> }>();
+  const get = (name: string) => {
+    const k = personKey(name);
+    let b = map.get(k);
+    if (!b) map.set(k, (b = { name: name.trim().replace(/\s+/g, " "), advance: 0, owed: 0, first: { a: undefined, o: undefined } }));
+    return b;
+  };
+  const touch = (b: { first: Record<"a" | "o", ISODate | undefined> }, k: "a" | "o", d: ISODate) => {
+    if (!b.first[k] || d < b.first[k]!) b.first[k] = d;
+  };
+  for (const v of data.vouchers) {
+    if (!PERSON_CATEGORIES[v.category] || !v.party.trim()) continue;
+    const b = get(v.party);
+    const amt = v.direction === "out" ? v.amount : -v.amount;
+    if (v.category === "reimbursement") b.owed -= amt;
+    else {
+      b.advance += amt;
+      if (v.category === "advance_out" && !v.voidedBy) touch(b, "a", v.date);
+    }
+  }
+  for (const c of data.expenseClaims ?? []) {
+    if (!claimPosted(c)) continue;
+    const b = get(c.employee);
+    const total = claimTotals(c).total;
+    const toAdv = c.toAdvance ?? 0;
+    b.advance -= toAdv;
+    b.owed += total - toAdv;
+    if (total - toAdv > 0) touch(b, "o", c.date);
+  }
+  return [...map.values()]
+    .map(({ first, ...b }) => ({
+      ...b,
+      advance: Math.round(b.advance),
+      owed: Math.round(b.owed),
+      since: [b.advance > 0.5 ? first.a : undefined, b.owed > 0.5 ? first.o : undefined].filter(Boolean).sort()[0],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+
+export function personBalance(data: ErpData, name: string): PersonBalance {
+  const k = personKey(name);
+  return personBalances(data).find((b) => personKey(b.name) === k) ?? { name, advance: 0, owed: 0 };
+}
+
+function cleanClaim(data: ErpData, input: ClaimInput) {
+  if (!input.date) fail("Vui lòng chọn ngày chi.");
+  const employee = String(input.employee ?? "").trim().replace(/\s+/g, " ");
+  if (!employee) fail("Vui lòng nhập tên người đã chi.");
+  const description = String(input.description ?? "").trim();
+  if (!description) fail("Vui lòng nhập nội dung chi.");
+  const seller = String(input.seller ?? "").trim();
+  if (!seller) fail("Vui lòng nhập người bán / nơi mua.");
+  if (input.paidBy !== "cash" && input.paidBy !== "bank") fail("Vui lòng chọn hình thức đã thanh toán.");
+  const lines: ExpenseClaimLine[] = [];
+  for (const l of Array.isArray(input.lines) ? input.lines : []) {
+    const amount = round(Number(l.amount) || 0);
+    if (!amount) continue;
+    if (amount < 0) fail("Số tiền không được âm.");
+    const account = String(l.account ?? "");
+    if (!CLAIM_ACCOUNTS.includes(account)) fail(`Khoản chi phải ghi vào một trong các TK ${CLAIM_ACCOUNTS.join(", ")}.`);
+    const vatRate = Number(l.vatRate ?? 0);
+    if (!(VAT_RATES as readonly number[]).includes(vatRate)) fail("Thuế suất GTGT không hợp lệ.");
+    const label = String(l.label ?? "").trim() || description;
+    lines.push({ account, label, amount, ...(vatRate ? { vatRate } : {}) });
+  }
+  let purchaseId: string | undefined;
+  let purchaseAmount: number | undefined;
+  if (input.purchaseId) {
+    if (lines.length) fail("Một đề nghị chỉ thanh toán phiếu nhập hoặc chi phí, không gộp cả hai.");
+    const p = data.purchases.find((x) => x.id === input.purchaseId) ?? fail("Không tìm thấy phiếu nhập.");
+    if (p.status === "cancelled") fail("Phiếu nhập đã hủy.");
+    purchaseAmount = round(Number(input.purchaseAmount) || 0);
+    if (!(purchaseAmount > 0)) fail("Số tiền phải lớn hơn 0.");
+    const due = purchaseTotal(p) - purchasePaid(data, p.id);
+    if (purchaseAmount > due + 0.5) fail(`Số tiền vượt quá công nợ còn lại của ${p.code} (${due.toLocaleString("vi-VN")}đ).`);
+    purchaseId = p.id;
+  } else if (!lines.length) fail("Đề nghị cần ít nhất 1 khoản chi có số tiền.");
+  const no = String(input.invoice?.no ?? "").trim();
+  const invoice = no
+    ? { no, symbol: String(input.invoice?.symbol ?? "").trim(), date: input.invoice?.date || input.date }
+    : undefined;
+  if (lines.some((l) => l.vatRate) && !invoice) fail("Có thuế GTGT thì phải nhập số hóa đơn (hóa đơn ghi tên, MST công ty).");
+  const sellerTaxCode = String(input.sellerTaxCode ?? "").trim();
+  return {
+    date: input.date, employee, description, seller, paidBy: input.paidBy, lines,
+    ...(sellerTaxCode ? { sellerTaxCode } : {}),
+    ...(purchaseId ? { purchaseId, purchaseAmount } : {}),
+    ...(invoice ? { invoice } : {}),
+  };
+}
+
+/** Submit a claim. It reaches the books only once someone else approves it. */
+export function createExpenseClaim(data: ErpData, input: ClaimInput, by: Signer, at: string): [ErpData, ExpenseClaim] {
+  assertOpen(data, input.date, "Đề nghị thanh toán");
+  const clean = cleanClaim(data, input);
+  const [code, counters] = nextCode(data, "DNTT");
+  const c: ExpenseClaim = {
+    ...clean, id: uid("ec"), code, status: "draft",
+    preparedBy: by.name, preparedAt: at, ...(by.id ? { preparedById: by.id } : {}),
+  };
+  return [{ ...data, counters, expenseClaims: [...(data.expenseClaims ?? []), c] }, c];
+}
+
+function findClaim(data: ErpData, id: string): ExpenseClaim {
+  return (data.expenseClaims ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy đề nghị thanh toán.");
+}
+
+function patchClaim(data: ErpData, id: string, patch: Partial<ExpenseClaim>): ErpData {
+  return { ...data, expenseClaims: data.expenseClaims.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+}
+
+/**
+ * Approve (post) a claim. The preparer may not approve it. What the person
+ * still holds as an advance is settled first; the rest is owed to them.
+ */
+export function approveExpenseClaim(data: ErpData, id: string, by: Signer, at: string): ErpData {
+  const c = findClaim(data, id);
+  if (c.status !== "draft") fail(`Đề nghị ${c.code} không còn chờ duyệt.`);
+  if (sameSigner({ id: c.preparedById, name: c.preparedBy }, by)) fail("Người lập đề nghị không được tự duyệt.");
+  assertOpen(data, c.date, "Đề nghị thanh toán");
+  if (c.purchaseId) {
+    const p = data.purchases.find((x) => x.id === c.purchaseId) ?? fail("Không tìm thấy phiếu nhập.");
+    if (p.status === "cancelled") fail("Phiếu nhập đã hủy.");
+    const due = purchaseTotal(p) - purchasePaid(data, p.id);
+    if ((c.purchaseAmount ?? 0) > due + 0.5) fail(`${p.code} chỉ còn nợ ${due.toLocaleString("vi-VN")}đ, đã được thanh toán phần khác.`);
+  }
+  const total = claimTotals(c).total;
+  const toAdvance = Math.max(0, Math.min(total, personBalance(data, c.employee).advance));
+  return patchClaim(data, id, {
+    status: "approved", approvedBy: by.name, approvedAt: at, toAdvance,
+    ...(by.id ? { approvedById: by.id } : {}),
+  });
+}
+
+export function rejectExpenseClaim(data: ErpData, id: string, reason: string, by: Signer, at: string): ErpData {
+  const c = findClaim(data, id);
+  if (c.status !== "draft") fail(`Đề nghị ${c.code} không còn chờ duyệt.`);
+  const why = String(reason ?? "").trim();
+  if (!why) fail("Vui lòng nhập lý do từ chối.");
+  return patchClaim(data, id, { status: "rejected", rejectReason: why, approvedBy: by.name, approvedAt: at, ...(by.id ? { approvedById: by.id } : {}) });
+}
+
+/** Only the preparer removes their own draft or rejected claim. */
+export function deleteExpenseClaim(data: ErpData, id: string, by: Signer): ErpData {
+  const c = findClaim(data, id);
+  if (c.status === "approved") fail("Đề nghị đã duyệt không xóa được; kế toán hủy nếu cần.");
+  if (!sameSigner({ id: c.preparedById, name: c.preparedBy }, by)) fail("Chỉ người lập được xóa đề nghị của mình.");
+  return { ...data, expenseClaims: data.expenseClaims.filter((x) => x.id !== id) };
+}
+
+/** Cancel an approved claim: the books reverse it on `date`. */
+export function voidExpenseClaim(data: ErpData, input: { id: string; date: ISODate; reason: string }, by: Signer, at: string): ErpData {
+  const c = findClaim(data, input.id);
+  if (!claimPosted(c)) fail("Chỉ hủy được đề nghị đã duyệt.");
+  const reason = String(input.reason ?? "").trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy.");
+  if (input.date < c.date) fail("Ngày hủy không được trước ngày chi.");
+  assertOpen(data, input.date, "Ngày hủy");
+  const owedPart = claimTotals(c).total - (c.toAdvance ?? 0);
+  if (personBalance(data, c.employee).owed - owedPart < -0.5)
+    fail(`Đã chi hoàn ứng cho ${c.employee} phần này. Hãy hủy phiếu chi hoàn ứng trước.`);
+  void at;
+  return patchClaim(data, c.id, { voidedAt: input.date, voidedBy: by.name, voidReason: reason });
 }
 
 /* ------------------------------------------------------------ period lock */

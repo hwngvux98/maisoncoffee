@@ -6,6 +6,8 @@ import { useData, useRole } from "@/lib/erp/store";
 import { dateVN, money, moneyShort, qty, todayISO } from "@/lib/erp/format";
 import { PURCHASE_STATUS } from "@/lib/erp/labels";
 import { purchaseRows, type PurchaseRow } from "@/lib/erp/selectors";
+import { purchaseSubtotal, purchaseTotal, purchaseVat, supplierKind } from "@/lib/erp/ops";
+import { VAT_RATES } from "@/lib/erp/accounts";
 import type { PurchaseLine, PurchaseStatus, Supplier } from "@/lib/erp/types";
 import { SettleModal, SupplierModal } from "../forms";
 import {
@@ -46,7 +48,7 @@ export function PurchasesView() {
     <>
       <PageHeader
         title="Mua hàng"
-        subtitle="Đặt hàng nhà cung cấp → nhập kho (cập nhật giá vốn) → thanh toán công nợ."
+        subtitle="Đặt hàng nhà cung cấp → nhập kho (cập nhật giá vốn) → thanh toán công nợ. Mua của nông hộ không hóa đơn tự vào bảng kê 01/TNDN (Kế toán)."
         actions={
           <>
             <Button onClick={() => setSupplier("new")}><Plus size={16} /> Nhà cung cấp</Button>
@@ -138,8 +140,13 @@ export function PurchasesView() {
                     <tr key={s.id}>
                       <td className={td}>{s.code}</td>
                       <td className={td}>
-                        <div className="font-medium">{s.name}</div>
-                        <div className="text-xs text-ink-500">{s.note}</div>
+                        <div className="flex items-center gap-2 font-medium">
+                          {s.name}
+                          {supplierKind(s) === "farmer" && <Badge tone="neutral">Nông hộ</Badge>}
+                        </div>
+                        <div className="text-xs text-ink-500">
+                          {[supplierKind(s) === "farmer" ? (s.idNumber ? `CCCD ${s.idNumber}` : "Chưa có CCCD") : s.taxCode ? `MST ${s.taxCode}` : "", s.note].filter(Boolean).join(" · ")}
+                        </div>
                       </td>
                       <td className={td}>{s.phone}<div className="text-xs text-ink-500">{s.address}</div></td>
                       <td className={tdR}>{st?.count ?? 0}</td>
@@ -192,6 +199,7 @@ function PurchaseDetail({ row, onClose }: { row: PurchaseRow; onClose: () => voi
     >
       <p className="mb-3 text-sm text-ink-500">
         Đặt {dateVN(p.date)} · {p.receivedDate ? `nhập kho ${dateVN(p.receivedDate)}` : PURCHASE_STATUS[p.status].label}
+        {p.invoice && ` · Hóa đơn ${p.invoice.symbol ? `${p.invoice.symbol} ` : ""}số ${p.invoice.no} ngày ${dateVN(p.invoice.date)}`}
         {p.note && ` · ${p.note}`}
       </p>
       <TableWrap>
@@ -215,6 +223,13 @@ function PurchaseDetail({ row, onClose }: { row: PurchaseRow; onClose: () => voi
               </tr>
             );
           })}
+          {purchaseVat(p) > 0 && (
+            <>
+              <tr><td className={td} colSpan={3}>Cộng tiền hàng</td><td className={tdR}>{money(purchaseSubtotal(p))}</td></tr>
+              <tr><td className={td} colSpan={3}>Thuế GTGT {p.vatRate}%</td><td className={tdR}>{money(purchaseVat(p))}</td></tr>
+            </>
+          )}
+          <tr className="font-semibold"><td className={td} colSpan={3}>Tổng thanh toán</td><td className={tdR}>{money(purchaseTotal(p))}</td></tr>
         </tbody>
       </TableWrap>
       <h3 className="mb-2 mt-4 text-sm font-semibold">Thanh toán</h3>
@@ -243,12 +258,20 @@ function PurchaseModal({ onClose }: { onClose: () => void }) {
   const [receiveNow, setReceiveNow] = useState(true);
   const first = materials.find((m) => m.kind === "material") ?? materials[0];
   const [lines, setLines] = useState<PurchaseLine[]>(first ? [{ itemId: first.id, qty: 1, unitCost: first.avgCost }] : []);
-  const total = lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
+  const [vatRate, setVatRate] = useState(0);
+  const [invNo, setInvNo] = useState("");
+  const [invSymbol, setInvSymbol] = useState("");
+  const [invDate, setInvDate] = useState(todayISO());
+  const farmer = supplierKind(data.suppliers.find((s) => s.id === supplierId)) === "farmer";
+  const rate = farmer ? 0 : vatRate;
+  const subtotal = purchaseSubtotal({ lines });
+  const vat = purchaseVat({ lines, vatRate: rate });
   const setLine = (i: number, p: Partial<PurchaseLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
 
   const save = async () => {
+    const invoice = !farmer && invNo.trim() ? { no: invNo, symbol: invSymbol, date: invDate } : undefined;
     const ok = await act(
-      { type: "createPurchase", input: { date, supplierId, lines, note }, receive: receiveNow },
+      { type: "createPurchase", input: { date, supplierId, lines, note, vatRate: rate, ...(invoice ? { invoice } : {}) }, receive: receiveNow },
       receiveNow ? "Đã tạo phiếu và nhập kho." : "Đã tạo phiếu đặt hàng."
     );
     if (ok) onClose();
@@ -266,11 +289,29 @@ function PurchaseModal({ onClose }: { onClose: () => void }) {
         <Field label="Nhà cung cấp" className="sm:col-span-2">
           {(id) => (
             <select id={id} className={inputClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{supplierKind(s) === "farmer" ? " (nông hộ)" : ""}</option>)}
             </select>
           )}
         </Field>
         <Field label="Ngày">{(id) => <input id={id} type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+        {farmer ? (
+          <p className="rounded-lg bg-cream-050 px-3 py-2 text-sm text-ink-700 sm:col-span-3">
+            Mua trực tiếp của nông hộ: không có hóa đơn, phiếu sẽ vào <strong>bảng kê thu mua 01/TNDN</strong>. Thanh toán từ 5 triệu đ/hộ/ngày phải chuyển khoản mới được tính chi phí (NĐ 320/2025).
+          </p>
+        ) : (
+          <>
+            <Field label="Số hóa đơn">{(id) => <input id={id} className={inputClass} value={invNo} onChange={(e) => setInvNo(e.target.value)} placeholder="VD: 0001234" />}</Field>
+            <Field label="Ký hiệu">{(id) => <input id={id} className={inputClass} value={invSymbol} onChange={(e) => setInvSymbol(e.target.value)} placeholder="VD: 1C26TAA" />}</Field>
+            <Field label="Ngày hóa đơn">{(id) => <input id={id} type="date" className={inputClass} value={invDate} onChange={(e) => setInvDate(e.target.value)} />}</Field>
+            <Field label="Thuế suất GTGT" hint="Đơn giá nhập là giá chưa thuế.">
+              {(id) => (
+                <select id={id} className={inputClass} value={vatRate} onChange={(e) => setVatRate(Number(e.target.value))}>
+                  {VAT_RATES.map((r) => <option key={r} value={r}>{r === 0 ? "Không có thuế / 0%" : `${r}%`}</option>)}
+                </select>
+              )}
+            </Field>
+          </>
+        )}
         <Field label="Ghi chú" className="sm:col-span-3">{(id) => <input id={id} className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
       </div>
       <div className="mb-2 mt-5 flex items-center justify-between">
@@ -297,7 +338,10 @@ function PurchaseModal({ onClose }: { onClose: () => void }) {
           <input type="checkbox" className="h-4 w-4 accent-green-700" checked={receiveNow} onChange={(e) => setReceiveNow(e.target.checked)} />
           Đã nhận hàng — nhập kho ngay
         </label>
-        <p className="text-base font-semibold">Tổng: <span className="tabular-nums">{money(total)}</span></p>
+        <div className="text-right">
+          {vat > 0 && <p className="text-sm text-ink-500">Tiền hàng {money(subtotal)} · Thuế GTGT {rate}% {money(vat)}</p>}
+          <p className="text-base font-semibold">Tổng: <span className="tabular-nums">{money(subtotal + vat)}</span></p>
+        </div>
       </div>
     </Modal>
   );

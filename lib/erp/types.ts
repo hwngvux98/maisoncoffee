@@ -160,6 +160,13 @@ export interface Order {
   cancelledAt?: ISODate;
 }
 
+/**
+ * "company": a business that issues VAT invoices. "farmer": a household that
+ * grows the coffee itself and sells without an invoice — its purchases go on
+ * the purchase register (bảng kê thu mua, mẫu 01/TNDN) instead.
+ */
+export type SupplierKind = "company" | "farmer";
+
 export interface Supplier {
   id: string;
   code: string;
@@ -167,6 +174,14 @@ export interface Supplier {
   phone: string;
   address: string;
   note: string;
+  /** Missing on suppliers created before accounting phase A: treated as "company". */
+  kind?: SupplierKind;
+  /** Mã số thuế (companies). */
+  taxCode?: string;
+  /** Số CCCD (farmers), required on the purchase register. */
+  idNumber?: string;
+  /** Bank and account number payments go to. */
+  bankAccount?: string;
 }
 
 export type PurchaseStatus = "ordered" | "received" | "cancelled";
@@ -175,6 +190,15 @@ export interface PurchaseLine {
   itemId: string;
   qty: number;
   unitCost: number;
+}
+
+/** The supplier's VAT invoice for a purchase. */
+export interface PurchaseInvoice {
+  /** Số hóa đơn. */
+  no: string;
+  /** Ký hiệu hóa đơn, e.g. 1C26TAA. */
+  symbol: string;
+  date: ISODate;
 }
 
 export interface Purchase {
@@ -186,6 +210,9 @@ export interface Purchase {
   lines: PurchaseLine[];
   status: PurchaseStatus;
   note: string;
+  /** Input VAT rate in percent (0, 5, 8, 10). Line prices exclude VAT. Missing = 0. */
+  vatRate?: number;
+  invoice?: PurchaseInvoice;
 }
 
 export interface ProductionInput extends BomLine {
@@ -248,11 +275,14 @@ export interface CashAccount {
 export type VoucherCategory =
   | "sale_receipt" // thu tiền khách hàng (gắn đơn hàng)
   | "supplier_payment" // trả tiền nhà cung cấp (gắn phiếu nhập)
-  | "expense_selling" // chi phí bán hàng (641)
-  | "expense_admin" // chi phí quản lý (642)
+  | "expense_selling" // chi phí bán hàng (6421)
+  | "expense_admin" // chi phí quản lý (6422)
   | "tax_payment" // nộp thuế (333)
   | "capital" // góp vốn (411)
   | "other_income" // thu nhập khác (711)
+  | "advance_out" // chi tạm ứng cho nhân viên (141)
+  | "advance_return" // nhân viên nộp lại tiền tạm ứng thừa (141)
+  | "reimbursement" // chi hoàn ứng cho người đã tự bỏ tiền chi hộ công ty (338)
   | "transfer_in"
   | "transfer_out";
 
@@ -275,6 +305,93 @@ export interface CashVoucher {
   /** Set on a reversing voucher: the voucher it cancels. */
   reversalOf?: string;
   /** Set on a cancelled (voided) voucher: the reversing voucher, and why. */
+  voidedBy?: string;
+  voidReason?: string;
+}
+
+/* ------------------------------------------------------ journal vouchers */
+
+export interface JournalVoucherLine {
+  account: string;
+  debit: number;
+  credit: number;
+  note?: string;
+}
+
+/**
+ * Phiếu kế toán khác: a manual journal entry (accruals, allocations, tax,
+ * corrections) for what no business document covers. It reaches the ledger
+ * only once someone other than its preparer approves it. Approved vouchers
+ * are never edited: they are cancelled by an approved reversing voucher.
+ */
+export interface JournalVoucher {
+  id: string;
+  code: string;
+  date: ISODate;
+  description: string;
+  lines: JournalVoucherLine[];
+  status: "draft" | "approved";
+  preparedBy: string;
+  preparedById?: string;
+  preparedAt: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvedAt?: string;
+  /** On a reversing voucher: the voucher it cancels. */
+  reversalOf?: string;
+  /** On a cancelled voucher: its reversing voucher, and why. */
+  voidedBy?: string;
+  voidReason?: string;
+}
+
+/* ------------------------------------------- đề nghị thanh toán / hoàn ứng */
+
+/** One expense on a claim, before VAT. */
+export interface ExpenseClaimLine {
+  /** 153, 242, 6421, 6422, 635 or 811 (CLAIM_ACCOUNTS). */
+  account: string;
+  label: string;
+  amount: number;
+  vatRate?: number;
+}
+
+/**
+ * Đề nghị thanh toán: someone paid a company expense (or a supplier's
+ * purchase) out of their own pocket, or spent an advance. Once someone other
+ * than the preparer approves it, the expense is booked on the day it was
+ * spent: first against that person's open advance (Có 141), the rest as owed
+ * to them (Có 338) until a reimbursement voucher pays them back.
+ */
+export interface ExpenseClaim {
+  id: string;
+  code: string;
+  /** Day the money was spent. */
+  date: ISODate;
+  /** Who spent it (and is owed it); matched by name with vouchers' party. */
+  employee: string;
+  description: string;
+  /** Who sold it (shop, supplier): for the VAT list and the cash rule. */
+  seller: string;
+  sellerTaxCode?: string;
+  /** How the person paid the seller: cash, or card / bank transfer. */
+  paidBy: "cash" | "bank";
+  lines: ExpenseClaimLine[];
+  /** Pays (part of) a purchase instead of expenses: Nợ 331. */
+  purchaseId?: string;
+  purchaseAmount?: number;
+  invoice?: PurchaseInvoice;
+  status: "draft" | "approved" | "rejected";
+  preparedBy: string;
+  preparedById?: string;
+  preparedAt: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvedAt?: string;
+  /** Set on approval: the part settled against the person's advance (141). */
+  toAdvance?: number;
+  rejectReason?: string;
+  /** Cancelled after approval: reversed in the books on this day. */
+  voidedAt?: ISODate;
   voidedBy?: string;
   voidReason?: string;
 }
@@ -325,6 +442,10 @@ export interface ErpData {
   adjustments: StockAdjustment[];
   cashAccounts: CashAccount[];
   vouchers: CashVoucher[];
+  /** Phiếu kế toán khác (manual journal entries). */
+  journalVouchers: JournalVoucher[];
+  /** Đề nghị thanh toán / hoàn ứng. */
+  expenseClaims: ExpenseClaim[];
   lots: Lot[];
   qcChecks: QcCheck[];
   /** Products shown on the website (/shop), edited in Admin → Website. */

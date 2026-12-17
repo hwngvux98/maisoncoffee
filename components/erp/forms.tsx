@@ -5,7 +5,7 @@ import { useData, useErp } from "@/lib/erp/store";
 import { CASH_KINDS, CUSTOMER_TYPES } from "@/lib/erp/labels";
 import { money, todayISO } from "@/lib/erp/format";
 import { cashBalances } from "@/lib/erp/selectors";
-import type { Customer, CustomerType, Supplier } from "@/lib/erp/types";
+import type { Customer, CustomerType, Supplier, SupplierKind } from "@/lib/erp/types";
 import { Button, Field, Modal, NumberInput, act, inputClass } from "./ui";
 
 /* ------------------------------------------------------------ Customer */
@@ -88,7 +88,9 @@ export function CustomerModal({
 
 /* ------------------------------------------------------------ Supplier */
 
-const emptySupplier = { name: "", phone: "", address: "", note: "" };
+const emptySupplier: Omit<Supplier, "id" | "code"> & Partial<Pick<Supplier, "id" | "code">> = {
+  name: "", phone: "", address: "", note: "", kind: "company", taxCode: "", idNumber: "", bankAccount: "",
+};
 
 export function SupplierModal({ open, onClose, supplier }: { open: boolean; onClose: () => void; supplier?: Supplier }) {
   const [form, setForm] = useState(supplier ?? emptySupplier);
@@ -97,7 +99,8 @@ export function SupplierModal({ open, onClose, supplier }: { open: boolean; onCl
     setKey(supplier?.id);
     setForm(supplier ?? emptySupplier);
   }
-  const set = <K extends keyof typeof form>(k: K, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const farmer = form.kind === "farmer";
   const save = async () => {
     if (await act({ type: "upsertSupplier", input: form }, "Đã lưu nhà cung cấp.")) {
       if (!supplier) setForm(emptySupplier);
@@ -117,14 +120,37 @@ export function SupplierModal({ open, onClose, supplier }: { open: boolean; onCl
       }
     >
       <div className="grid gap-3">
-        <Field label="Tên nhà cung cấp *">
+        <Field
+          label="Loại"
+          hint={farmer ? "Hộ tự trồng, bán không có hóa đơn: phiếu mua vào bảng kê thu mua 01/TNDN. Từ 5 triệu đ/hộ/ngày phải chuyển khoản." : "Doanh nghiệp, hộ kinh doanh có xuất hóa đơn."}
+        >
+          {(id) => (
+            <select id={id} className={inputClass} value={form.kind ?? "company"} onChange={(e) => set("kind", e.target.value as SupplierKind)}>
+              <option value="company">Doanh nghiệp / có hóa đơn</option>
+              <option value="farmer">Nông hộ (mua trực tiếp, không hóa đơn)</option>
+            </select>
+          )}
+        </Field>
+        <Field label={farmer ? "Họ tên chủ hộ *" : "Tên nhà cung cấp *"}>
           {(id) => <input id={id} className={inputClass} value={form.name} onChange={(e) => set("name", e.target.value)} autoFocus />}
         </Field>
+        {farmer ? (
+          <Field label="Số CCCD" hint="Bắt buộc trên bảng kê thu mua.">
+            {(id) => <input id={id} className={inputClass} value={form.idNumber ?? ""} onChange={(e) => set("idNumber", e.target.value)} inputMode="numeric" />}
+          </Field>
+        ) : (
+          <Field label="Mã số thuế">
+            {(id) => <input id={id} className={inputClass} value={form.taxCode ?? ""} onChange={(e) => set("taxCode", e.target.value)} inputMode="numeric" />}
+          </Field>
+        )}
         <Field label="Số điện thoại">
           {(id) => <input id={id} className={inputClass} value={form.phone} onChange={(e) => set("phone", e.target.value)} />}
         </Field>
-        <Field label="Địa chỉ">
+        <Field label={farmer ? "Địa chỉ (thôn, bản, xã)" : "Địa chỉ"}>
           {(id) => <input id={id} className={inputClass} value={form.address} onChange={(e) => set("address", e.target.value)} />}
+        </Field>
+        <Field label="Tài khoản ngân hàng" hint="Ngân hàng · số tài khoản · chủ tài khoản (nếu người nhận khác chủ hộ, cần giấy ủy quyền).">
+          {(id) => <input id={id} className={inputClass} value={form.bankAccount ?? ""} onChange={(e) => set("bankAccount", e.target.value)} />}
         </Field>
         <Field label="Ghi chú">
           {(id) => <input id={id} className={inputClass} value={form.note} onChange={(e) => set("note", e.target.value)} />}

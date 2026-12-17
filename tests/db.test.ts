@@ -241,6 +241,27 @@ d("database storage", () => {
     const log = await db.readLog();
     expect(log[0]).toMatchObject({ actor: "Hoa", role: "accountant", type: "voidVoucher" });
   });
+
+  it("stores journal vouchers as rows and signs them with the session user, not the browser", async () => {
+    await db.executeCommand({ type: "reset", kind: "blank", today: "2026-12-10" }, ADMIN);
+    const hoa = { id: "u1", name: "Hoa", role: "accountant" as const };
+    const lines = [{ account: "6422", debit: 1_000_000, credit: 0 }, { account: "334", debit: 0, credit: 1_000_000 }];
+    const created = await db.executeCommand(
+      { type: "createJournal", input: { date: "2026-12-09", description: "Trích lương", lines }, by: { id: "u2", name: "Giả mạo" } },
+      hoa
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const id = created.createdId!;
+    const self = await db.executeCommand({ type: "approveJournal", id }, hoa);
+    expect(self).toEqual({ ok: false, error: expect.stringMatching(/tự duyệt/) });
+    const approved = await db.executeCommand({ type: "approveJournal", id }, { id: "u9", name: "Chủ", role: "admin" });
+    expect(approved.ok).toBe(true);
+    const [{ n }] = await admin<{ n: number }[]>`select count(*)::int as n from erp_journal_vouchers where status = 'approved'`;
+    expect(n).toBe(1);
+    const { data } = await fresh();
+    expect(data.journalVouchers[0]).toMatchObject({ preparedBy: "Hoa", preparedById: "u1", approvedBy: "Chủ", status: "approved" });
+  });
 });
 
 d("users and sessions", () => {

@@ -27,6 +27,19 @@ import {
   upsertItem,
   upsertSupplier,
   ErpError,
+  approveJournalVoucher,
+  createJournalVoucher,
+  deleteJournalDraft,
+  voidJournalVoucher,
+  approveExpenseClaim,
+  createExpenseClaim,
+  deleteExpenseClaim,
+  rejectExpenseClaim,
+  voidExpenseClaim,
+  type ClaimInput,
+  type JournalInput,
+  type PurchaseInput,
+  type Signer,
   type OrderInput,
   type PackInput,
   type RoastInput,
@@ -45,7 +58,6 @@ import type {
   ISODate,
   Item,
   OrderStatus,
-  PurchaseLine,
   QcCheck,
   QcMetrics,
   StoreSettings,
@@ -69,7 +81,7 @@ export type Command =
   /** `date`: when the change happens (the reversal date when cancelling a confirmed order). */
   | { type: "setOrderStatus"; id: string; status: OrderStatus; date?: ISODate }
   | { type: "deleteOrder"; id: string }
-  | { type: "createPurchase"; input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }; receive: boolean }
+  | { type: "createPurchase"; input: PurchaseInput; receive: boolean }
   | { type: "receivePurchase"; id: string; date: ISODate }
   | { type: "cancelPurchase"; id: string }
   | { type: "createProduction"; input: PackInput }
@@ -80,6 +92,20 @@ export type Command =
   | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
   | { type: "voidVoucher"; id: string; date: ISODate; reason: string }
   | { type: "setPeriodLock"; date: ISODate | null; today: ISODate }
+  /**
+   * Phiếu kế toán khác. `by` and `at` are stamped by the server from the
+   * signed-in user (stampSigner); whatever the browser sends there is replaced.
+   */
+  | { type: "createJournal"; input: JournalInput; by?: Signer; at?: string }
+  | { type: "approveJournal"; id: string; by?: Signer; at?: string }
+  | { type: "deleteJournal"; id: string }
+  | { type: "voidJournal"; id: string; date: ISODate; reason: string; by?: Signer; at?: string }
+  /** Đề nghị thanh toán / hoàn ứng; `by`/`at` stamped by the server like journals. */
+  | { type: "createClaim"; input: ClaimInput; by?: Signer; at?: string }
+  | { type: "approveClaim"; id: string; by?: Signer; at?: string }
+  | { type: "rejectClaim"; id: string; reason: string; by?: Signer; at?: string }
+  | { type: "deleteClaim"; id: string; by?: Signer; at?: string }
+  | { type: "voidClaim"; id: string; date: ISODate; reason: string; by?: Signer; at?: string }
   /** `at`: when the edit was saved (ISO timestamp), shown in the product list. */
   | { type: "upsertWebProduct"; product: WebProduct; at: string }
   | { type: "deleteWebProduct"; id: string }
@@ -96,6 +122,8 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createRoast", "recordQc", "createAdjustment",
   "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
+  "createJournal", "approveJournal", "deleteJournal", "voidJournal",
+  "createClaim", "approveClaim", "rejectClaim", "deleteClaim", "voidClaim",
   "upsertWebProduct", "deleteWebProduct", "reorderWebProducts", "setSiteImages",
   "reset", "import",
 ]);
@@ -111,6 +139,27 @@ export interface CommandResult {
   summary: string;
 }
 
+/** Commands that record who prepared or approved something. */
+const SIGNED = new Set<Command["type"]>([
+  "createJournal", "approveJournal", "voidJournal",
+  "createClaim", "approveClaim", "rejectClaim", "deleteClaim", "voidClaim",
+]);
+
+/**
+ * Put the signed-in user (and the time) on commands that record a signature,
+ * replacing anything the browser sent. The server calls this before checking
+ * permissions; local (single-browser) mode calls it with its own user.
+ */
+export function stampSigner(cmd: Command, by: Signer, at: string): Command {
+  if (!SIGNED.has(cmd.type)) return cmd;
+  return { ...cmd, by: { ...(by.id ? { id: by.id } : {}), name: by.name }, at } as Command;
+}
+
+function signer(cmd: { by?: Signer; at?: string }): [Signer, string] {
+  if (!cmd.by?.name) throw new ErpError("Thiếu thông tin người thao tác.");
+  return [cmd.by, cmd.at ?? new Date().toISOString()];
+}
+
 export function validateImport(data: unknown): ErpData {
   const d = data as ErpData;
   if (!d || d.version !== 1 || !Array.isArray(d.orders) || !Array.isArray(d.items) || !Array.isArray(d.vouchers) || !Array.isArray(d.stockMoves))
@@ -124,6 +173,8 @@ export function withDefaults(d: ErpData): ErpData {
     ...d,
     lots: Array.isArray(d.lots) ? d.lots : [],
     qcChecks: Array.isArray(d.qcChecks) ? d.qcChecks : [],
+    journalVouchers: Array.isArray(d.journalVouchers) ? d.journalVouchers : [],
+    expenseClaims: Array.isArray(d.expenseClaims) ? d.expenseClaims : [],
     // Backups from before Admin → Website get the products that shipped with the site.
     webProducts: Array.isArray(d.webProducts) ? d.webProducts : defaultWebProducts(),
   };
@@ -232,6 +283,37 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
         data: setPeriodLock(data, cmd.date, cmd.today),
         summary: cmd.date ? `Khóa sổ đến hết ngày ${cmd.date.split("-").reverse().join("/")}` : "Mở khóa sổ toàn bộ",
       };
+    case "createJournal": {
+      const [next, j] = createJournalVoucher(data, cmd.input, ...signer(cmd));
+      const total = j.lines.reduce((t, l) => t + l.debit, 0);
+      return { data: next, createdId: j.id, summary: `Lập phiếu kế toán ${j.code} · ${j.description} · ${total.toLocaleString("vi-VN")}đ (chờ duyệt)` };
+    }
+    case "approveJournal":
+      return { data: approveJournalVoucher(data, cmd.id, ...signer(cmd)), summary: `Duyệt phiếu kế toán ${code(data.journalVouchers ?? [], cmd.id)}` };
+    case "deleteJournal":
+      return { data: deleteJournalDraft(data, cmd.id), summary: `Xóa phiếu kế toán nháp ${code(data.journalVouchers ?? [], cmd.id)}` };
+    case "createClaim": {
+      const [next, c] = createExpenseClaim(data, cmd.input, ...signer(cmd));
+      return { data: next, createdId: c.id, summary: `Lập đề nghị thanh toán ${c.code} · ${c.employee}` };
+    }
+    case "approveClaim":
+      return { data: approveExpenseClaim(data, cmd.id, ...signer(cmd)), summary: `Duyệt đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)}` };
+    case "rejectClaim":
+      return {
+        data: rejectExpenseClaim(data, cmd.id, cmd.reason, ...signer(cmd)),
+        summary: `Từ chối đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)} · ${String(cmd.reason).trim()}`,
+      };
+    case "deleteClaim":
+      return { data: deleteExpenseClaim(data, cmd.id, signer(cmd)[0]), summary: `Xóa đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)}` };
+    case "voidClaim":
+      return {
+        data: voidExpenseClaim(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd)),
+        summary: `Hủy đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)} · ${String(cmd.reason).trim()}`,
+      };
+    case "voidJournal": {
+      const [next, r] = voidJournalVoucher(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd));
+      return { data: next, createdId: r.id, summary: `Hủy phiếu kế toán ${code(data.journalVouchers ?? [], cmd.id)} bằng phiếu đảo ${r.code} · ${String(cmd.reason).trim()}` };
+    }
     case "upsertWebProduct": {
       const isNew = !data.webProducts?.some((p) => p.id === cmd.product?.id);
       const [next, p] = upsertWebProduct(data, { ...cmd.product, updatedAt: String(cmd.at || "").slice(0, 30) || undefined });

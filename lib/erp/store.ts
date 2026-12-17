@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
-import { applyCommand, withDefaults, type Command } from "./commands";
+import { applyCommand, stampSigner, withDefaults, type Command } from "./commands";
 import { seedData } from "./seed";
 import { todayISO } from "./format";
 import { erpChanges, loadErp, runCommand } from "@/app/admin/erp-actions";
@@ -145,7 +145,7 @@ export async function exec(cmd: Command): Promise<ExecResult> {
 
   if (s.mode === "local") {
     try {
-      const r = applyCommand(s.data, cmd);
+      const r = applyCommand(s.data, stampSigner(cmd, { name: s.user?.name || "Người dùng" }, new Date().toISOString()));
       useErp.setState({ data: r.data });
       return { ok: true, createdId: r.createdId };
     } catch (e) {
