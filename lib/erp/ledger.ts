@@ -3,7 +3,7 @@
  * Vietnamese chart of accounts (Thông tư 133/2016/TT-BTC, lib/erp/accounts.ts).
  */
 import { accountOf, CHART_OF_ACCOUNTS, debitNormal, type AccountType, type LedgerAccount } from "./accounts";
-import { isPosted, orderTotals, purchaseSubtotal, purchaseTotal, purchaseVat } from "./ops";
+import { claimTotals, isPosted, orderTotals, purchaseSubtotal, purchaseTotal, purchaseVat } from "./ops";
 import type { CashAccountKind, ErpData, ISODate, ItemKind } from "./types";
 
 export { ACCOUNT_NAME, CHART_OF_ACCOUNTS, type AccountType, type LedgerAccount } from "./accounts";
@@ -199,6 +199,8 @@ export function buildJournal(data: ErpData): JournalEntry[] {
       case "expense_selling": counter = "6421"; break;
       case "expense_admin": counter = "6422"; break;
       case "tax_payment": counter = "3331"; break;
+      case "advance_out": case "advance_return": counter = "141"; break;
+      case "reimbursement": counter = "338"; break;
       case "transfer_in": {
         const pair = data.vouchers.find((x) => x.transferId === v.transferId && x.id !== v.id);
         counter = pair ? cashAcct.get(pair.accountId) ?? "111" : "111";
@@ -208,6 +210,27 @@ export function buildJournal(data: ErpData): JournalEntry[] {
     }
     const lines = v.direction === "in" ? [dr(cash, v.amount), cr(counter, v.amount)] : [dr(counter, v.amount), cr(cash, v.amount)];
     push({ id: v.id, date: v.date, ref: v.code, description: v.label || v.note || v.party, lines });
+  }
+
+  // Đề nghị thanh toán: approved claims, reversed on the day they are cancelled.
+  for (const c of data.expenseClaims ?? []) {
+    if (c.status !== "approved") continue;
+    const t = claimTotals(c);
+    const toAdvance = c.toAdvance ?? 0;
+    const lines: JournalLine[] = [
+      ...c.lines.map((l) => dr(l.account, l.amount)),
+      ...(t.vat ? [dr("133", t.vat)] : []),
+      ...(t.purchase ? [dr("331", t.purchase)] : []),
+      ...(toAdvance ? [cr("141", toAdvance)] : []),
+      ...(t.total - toAdvance ? [cr("338", t.total - toAdvance)] : []),
+    ];
+    const description = `${c.description} — ${c.employee} chi${c.invoice ? ` · HĐ ${c.invoice.no}` : ""}`;
+    push({ id: c.id, date: c.date, ref: c.code, description, lines });
+    if (c.voidedAt)
+      push({
+        id: `${c.id}_void`, date: c.voidedAt, ref: `${c.code}-H`, description: `Hủy ${c.code}: ${c.voidReason ?? ""}`,
+        lines: lines.map((l) => ({ account: l.account, debit: l.credit, credit: l.debit })),
+      });
   }
 
   // Phiếu kế toán khác: only approved ones are posted.

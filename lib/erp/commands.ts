@@ -31,6 +31,12 @@ import {
   createJournalVoucher,
   deleteJournalDraft,
   voidJournalVoucher,
+  approveExpenseClaim,
+  createExpenseClaim,
+  deleteExpenseClaim,
+  rejectExpenseClaim,
+  voidExpenseClaim,
+  type ClaimInput,
   type JournalInput,
   type PurchaseInput,
   type Signer,
@@ -94,6 +100,12 @@ export type Command =
   | { type: "approveJournal"; id: string; by?: Signer; at?: string }
   | { type: "deleteJournal"; id: string }
   | { type: "voidJournal"; id: string; date: ISODate; reason: string; by?: Signer; at?: string }
+  /** Đề nghị thanh toán / hoàn ứng; `by`/`at` stamped by the server like journals. */
+  | { type: "createClaim"; input: ClaimInput; by?: Signer; at?: string }
+  | { type: "approveClaim"; id: string; by?: Signer; at?: string }
+  | { type: "rejectClaim"; id: string; reason: string; by?: Signer; at?: string }
+  | { type: "deleteClaim"; id: string; by?: Signer; at?: string }
+  | { type: "voidClaim"; id: string; date: ISODate; reason: string; by?: Signer; at?: string }
   /** `at`: when the edit was saved (ISO timestamp), shown in the product list. */
   | { type: "upsertWebProduct"; product: WebProduct; at: string }
   | { type: "deleteWebProduct"; id: string }
@@ -111,6 +123,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createProduction", "createRoast", "recordQc", "createAdjustment",
   "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
   "createJournal", "approveJournal", "deleteJournal", "voidJournal",
+  "createClaim", "approveClaim", "rejectClaim", "deleteClaim", "voidClaim",
   "upsertWebProduct", "deleteWebProduct", "reorderWebProducts", "setSiteImages",
   "reset", "import",
 ]);
@@ -127,7 +140,10 @@ export interface CommandResult {
 }
 
 /** Commands that record who prepared or approved something. */
-const SIGNED = new Set<Command["type"]>(["createJournal", "approveJournal", "voidJournal"]);
+const SIGNED = new Set<Command["type"]>([
+  "createJournal", "approveJournal", "voidJournal",
+  "createClaim", "approveClaim", "rejectClaim", "deleteClaim", "voidClaim",
+]);
 
 /**
  * Put the signed-in user (and the time) on commands that record a signature,
@@ -158,6 +174,7 @@ export function withDefaults(d: ErpData): ErpData {
     lots: Array.isArray(d.lots) ? d.lots : [],
     qcChecks: Array.isArray(d.qcChecks) ? d.qcChecks : [],
     journalVouchers: Array.isArray(d.journalVouchers) ? d.journalVouchers : [],
+    expenseClaims: Array.isArray(d.expenseClaims) ? d.expenseClaims : [],
     // Backups from before Admin → Website get the products that shipped with the site.
     webProducts: Array.isArray(d.webProducts) ? d.webProducts : defaultWebProducts(),
   };
@@ -275,6 +292,24 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
       return { data: approveJournalVoucher(data, cmd.id, ...signer(cmd)), summary: `Duyệt phiếu kế toán ${code(data.journalVouchers ?? [], cmd.id)}` };
     case "deleteJournal":
       return { data: deleteJournalDraft(data, cmd.id), summary: `Xóa phiếu kế toán nháp ${code(data.journalVouchers ?? [], cmd.id)}` };
+    case "createClaim": {
+      const [next, c] = createExpenseClaim(data, cmd.input, ...signer(cmd));
+      return { data: next, createdId: c.id, summary: `Lập đề nghị thanh toán ${c.code} · ${c.employee}` };
+    }
+    case "approveClaim":
+      return { data: approveExpenseClaim(data, cmd.id, ...signer(cmd)), summary: `Duyệt đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)}` };
+    case "rejectClaim":
+      return {
+        data: rejectExpenseClaim(data, cmd.id, cmd.reason, ...signer(cmd)),
+        summary: `Từ chối đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)} · ${String(cmd.reason).trim()}`,
+      };
+    case "deleteClaim":
+      return { data: deleteExpenseClaim(data, cmd.id, signer(cmd)[0]), summary: `Xóa đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)}` };
+    case "voidClaim":
+      return {
+        data: voidExpenseClaim(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd)),
+        summary: `Hủy đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)} · ${String(cmd.reason).trim()}`,
+      };
     case "voidJournal": {
       const [next, r] = voidJournalVoucher(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd));
       return { data: next, createdId: r.id, summary: `Hủy phiếu kế toán ${code(data.journalVouchers ?? [], cmd.id)} bằng phiếu đảo ${r.code} · ${String(cmd.reason).trim()}` };

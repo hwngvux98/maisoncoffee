@@ -34,7 +34,7 @@ export const CHART_OF_ACCOUNTS: LedgerAccount[] = [
   { code: "3335", name: "Thuế thu nhập cá nhân", type: "liability" },
   { code: "3338", name: "Thuế khác, phí, lệ phí", type: "liability" },
   { code: "334", name: "Phải trả người lao động", type: "liability" },
-  { code: "338", name: "Phải trả, phải nộp khác (BHXH, BHYT, BHTN, KPCĐ)", type: "liability" },
+  { code: "338", name: "Phải trả, phải nộp khác (BHXH, KPCĐ, phải trả cá nhân chi hộ)", type: "liability" },
   { code: "341", name: "Vay và nợ thuê tài chính", type: "liability" },
   { code: "411", name: "Vốn đầu tư của chủ sở hữu", type: "equity" },
   { code: "421", name: "Lợi nhuận sau thuế chưa phân phối", type: "equity" },
@@ -82,6 +82,9 @@ export const DOCUMENT_ACCOUNTS: Record<string, string> = {
 };
 
 /** VAT rates on purchase invoices, in percent. */
+/** Accounts an expense claim (đề nghị thanh toán) may charge. Stock goes through Mua hàng. */
+export const CLAIM_ACCOUNTS = ["6421", "6422", "153", "242", "635", "811"];
+
 export const VAT_RATES = [0, 5, 8, 10] as const;
 
 /**

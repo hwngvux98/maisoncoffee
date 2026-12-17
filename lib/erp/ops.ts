@@ -8,6 +8,8 @@ import type {
   CashAccount,
   CashVoucher,
   Customer,
+  ExpenseClaim,
+  ExpenseClaimLine,
   ErpData,
   ISODate,
   Item,
@@ -34,7 +36,7 @@ import type {
   WebProduct,
 } from "./types";
 import { addDays } from "./format";
-import { accountOf, DOCUMENT_ACCOUNTS, VAT_RATES } from "./accounts";
+import { accountOf, CLAIM_ACCOUNTS, DOCUMENT_ACCOUNTS, VAT_RATES } from "./accounts";
 import { defaultGrind, GRIND_ERP_LABELS, isGrind, type Grind } from "@/lib/grinds";
 
 let uidCounter = 0;
@@ -531,6 +533,9 @@ export function purchasePaid(data: ErpData, purchaseId: string): number {
   for (const v of data.vouchers)
     if (v.refType === "purchase" && v.refId === purchaseId)
       s += v.direction === "out" ? v.amount : -v.amount;
+  // Paid by someone out of their own pocket (approved đề nghị thanh toán).
+  for (const c of data.expenseClaims ?? [])
+    if (c.purchaseId === purchaseId && claimPosted(c)) s += c.purchaseAmount ?? 0;
   return s;
 }
 
@@ -874,6 +879,16 @@ export function createVoucher(data: ErpData, input: VoucherInput): [ErpData, Cas
     const due = purchaseTotal(p) - purchasePaid(data, p.id);
     if (input.amount > due + 0.5) fail("Số tiền vượt quá công nợ còn lại với nhà cung cấp.");
   }
+  const person = PERSON_CATEGORIES[input.category];
+  if (person) {
+    if (input.direction !== person.direction) fail(`${person.label} phải là phiếu ${person.direction === "in" ? "thu" : "chi"}.`);
+    if (!input.party.trim()) fail(`Vui lòng nhập tên người ${person.who}.`);
+    const bal = personBalance(data, input.party);
+    if (input.category === "reimbursement" && input.amount > bal.owed + 0.5)
+      fail(`Công ty chỉ còn nợ ${input.party.trim()} ${bal.owed.toLocaleString("vi-VN")}đ (đề nghị thanh toán đã duyệt chưa hoàn).`);
+    if (input.category === "advance_return" && input.amount > bal.advance + 0.5)
+      fail(`${input.party.trim()} chỉ còn tạm ứng ${bal.advance.toLocaleString("vi-VN")}đ chưa quyết toán.`);
+  }
   if (input.direction === "out") {
     const bal = cashBalance(data, input.accountId);
     if (bal < input.amount) fail("Số dư tài khoản không đủ để chi.");
@@ -1078,6 +1093,226 @@ export function voidJournalVoucher(
     },
     r,
   ];
+}
+
+/* ------------------------------------------- đề nghị thanh toán / hoàn ứng */
+
+/** Vouchers that move money between the company and one person (party). */
+export const PERSON_CATEGORIES: Partial<Record<VoucherCategory, { direction: "in" | "out"; label: string; who: string }>> = {
+  advance_out: { direction: "out", label: "Chi tạm ứng", who: "nhận tạm ứng" },
+  advance_return: { direction: "in", label: "Thu hoàn tạm ứng", who: "nộp lại tiền" },
+  reimbursement: { direction: "out", label: "Chi hoàn ứng", who: "được hoàn tiền" },
+};
+
+/** Compare people by name: case, accents kept, spaces collapsed. */
+export function personKey(name: string): string {
+  return String(name ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+}
+
+export interface ClaimInput {
+  date: ISODate;
+  employee: string;
+  description: string;
+  seller: string;
+  sellerTaxCode?: string;
+  paidBy: "cash" | "bank";
+  lines: ExpenseClaimLine[];
+  purchaseId?: string;
+  purchaseAmount?: number;
+  invoice?: PurchaseInvoice;
+}
+
+export function claimLineVat(l: Pick<ExpenseClaimLine, "amount" | "vatRate">): number {
+  return Math.round((l.amount * (l.vatRate ?? 0)) / 100);
+}
+
+export function claimTotals(c: Pick<ExpenseClaim, "lines" | "purchaseAmount">) {
+  const subtotal = c.lines.reduce((t, l) => t + l.amount, 0);
+  const vat = c.lines.reduce((t, l) => t + claimLineVat(l), 0);
+  const purchase = c.purchaseAmount ?? 0;
+  return { subtotal, vat, purchase, total: subtotal + vat + purchase };
+}
+
+/** Approved and not cancelled: in the books and in the person's balance. */
+export function claimPosted(c: ExpenseClaim): boolean {
+  return c.status === "approved" && !c.voidedAt;
+}
+
+export interface PersonBalance {
+  name: string;
+  /** Advances paid out and not yet settled (141, owed by the person). */
+  advance: number;
+  /** Spent for the company and not yet paid back (338, owed to the person). */
+  owed: number;
+  /** Oldest day still open, for ageing. */
+  since?: ISODate;
+}
+
+/** Open advance and amount owed for every person with a claim or advance. */
+export function personBalances(data: ErpData): PersonBalance[] {
+  const map = new Map<string, PersonBalance & { first: Record<"a" | "o", ISODate | undefined> }>();
+  const get = (name: string) => {
+    const k = personKey(name);
+    let b = map.get(k);
+    if (!b) map.set(k, (b = { name: name.trim().replace(/\s+/g, " "), advance: 0, owed: 0, first: { a: undefined, o: undefined } }));
+    return b;
+  };
+  const touch = (b: { first: Record<"a" | "o", ISODate | undefined> }, k: "a" | "o", d: ISODate) => {
+    if (!b.first[k] || d < b.first[k]!) b.first[k] = d;
+  };
+  for (const v of data.vouchers) {
+    if (!PERSON_CATEGORIES[v.category] || !v.party.trim()) continue;
+    const b = get(v.party);
+    const amt = v.direction === "out" ? v.amount : -v.amount;
+    if (v.category === "reimbursement") b.owed -= amt;
+    else {
+      b.advance += amt;
+      if (v.category === "advance_out" && !v.voidedBy) touch(b, "a", v.date);
+    }
+  }
+  for (const c of data.expenseClaims ?? []) {
+    if (!claimPosted(c)) continue;
+    const b = get(c.employee);
+    const total = claimTotals(c).total;
+    const toAdv = c.toAdvance ?? 0;
+    b.advance -= toAdv;
+    b.owed += total - toAdv;
+    if (total - toAdv > 0) touch(b, "o", c.date);
+  }
+  return [...map.values()]
+    .map(({ first, ...b }) => ({
+      ...b,
+      advance: Math.round(b.advance),
+      owed: Math.round(b.owed),
+      since: [b.advance > 0.5 ? first.a : undefined, b.owed > 0.5 ? first.o : undefined].filter(Boolean).sort()[0],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+
+export function personBalance(data: ErpData, name: string): PersonBalance {
+  const k = personKey(name);
+  return personBalances(data).find((b) => personKey(b.name) === k) ?? { name, advance: 0, owed: 0 };
+}
+
+function cleanClaim(data: ErpData, input: ClaimInput) {
+  if (!input.date) fail("Vui lòng chọn ngày chi.");
+  const employee = String(input.employee ?? "").trim().replace(/\s+/g, " ");
+  if (!employee) fail("Vui lòng nhập tên người đã chi.");
+  const description = String(input.description ?? "").trim();
+  if (!description) fail("Vui lòng nhập nội dung chi.");
+  const seller = String(input.seller ?? "").trim();
+  if (!seller) fail("Vui lòng nhập người bán / nơi mua.");
+  if (input.paidBy !== "cash" && input.paidBy !== "bank") fail("Vui lòng chọn hình thức đã thanh toán.");
+  const lines: ExpenseClaimLine[] = [];
+  for (const l of Array.isArray(input.lines) ? input.lines : []) {
+    const amount = round(Number(l.amount) || 0);
+    if (!amount) continue;
+    if (amount < 0) fail("Số tiền không được âm.");
+    const account = String(l.account ?? "");
+    if (!CLAIM_ACCOUNTS.includes(account)) fail(`Khoản chi phải ghi vào một trong các TK ${CLAIM_ACCOUNTS.join(", ")}.`);
+    const vatRate = Number(l.vatRate ?? 0);
+    if (!(VAT_RATES as readonly number[]).includes(vatRate)) fail("Thuế suất GTGT không hợp lệ.");
+    const label = String(l.label ?? "").trim() || description;
+    lines.push({ account, label, amount, ...(vatRate ? { vatRate } : {}) });
+  }
+  let purchaseId: string | undefined;
+  let purchaseAmount: number | undefined;
+  if (input.purchaseId) {
+    if (lines.length) fail("Một đề nghị chỉ thanh toán phiếu nhập hoặc chi phí, không gộp cả hai.");
+    const p = data.purchases.find((x) => x.id === input.purchaseId) ?? fail("Không tìm thấy phiếu nhập.");
+    if (p.status === "cancelled") fail("Phiếu nhập đã hủy.");
+    purchaseAmount = round(Number(input.purchaseAmount) || 0);
+    if (!(purchaseAmount > 0)) fail("Số tiền phải lớn hơn 0.");
+    const due = purchaseTotal(p) - purchasePaid(data, p.id);
+    if (purchaseAmount > due + 0.5) fail(`Số tiền vượt quá công nợ còn lại của ${p.code} (${due.toLocaleString("vi-VN")}đ).`);
+    purchaseId = p.id;
+  } else if (!lines.length) fail("Đề nghị cần ít nhất 1 khoản chi có số tiền.");
+  const no = String(input.invoice?.no ?? "").trim();
+  const invoice = no
+    ? { no, symbol: String(input.invoice?.symbol ?? "").trim(), date: input.invoice?.date || input.date }
+    : undefined;
+  if (lines.some((l) => l.vatRate) && !invoice) fail("Có thuế GTGT thì phải nhập số hóa đơn (hóa đơn ghi tên, MST công ty).");
+  const sellerTaxCode = String(input.sellerTaxCode ?? "").trim();
+  return {
+    date: input.date, employee, description, seller, paidBy: input.paidBy, lines,
+    ...(sellerTaxCode ? { sellerTaxCode } : {}),
+    ...(purchaseId ? { purchaseId, purchaseAmount } : {}),
+    ...(invoice ? { invoice } : {}),
+  };
+}
+
+/** Submit a claim. It reaches the books only once someone else approves it. */
+export function createExpenseClaim(data: ErpData, input: ClaimInput, by: Signer, at: string): [ErpData, ExpenseClaim] {
+  assertOpen(data, input.date, "Đề nghị thanh toán");
+  const clean = cleanClaim(data, input);
+  const [code, counters] = nextCode(data, "DNTT");
+  const c: ExpenseClaim = {
+    ...clean, id: uid("ec"), code, status: "draft",
+    preparedBy: by.name, preparedAt: at, ...(by.id ? { preparedById: by.id } : {}),
+  };
+  return [{ ...data, counters, expenseClaims: [...(data.expenseClaims ?? []), c] }, c];
+}
+
+function findClaim(data: ErpData, id: string): ExpenseClaim {
+  return (data.expenseClaims ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy đề nghị thanh toán.");
+}
+
+function patchClaim(data: ErpData, id: string, patch: Partial<ExpenseClaim>): ErpData {
+  return { ...data, expenseClaims: data.expenseClaims.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+}
+
+/**
+ * Approve (post) a claim. The preparer may not approve it. What the person
+ * still holds as an advance is settled first; the rest is owed to them.
+ */
+export function approveExpenseClaim(data: ErpData, id: string, by: Signer, at: string): ErpData {
+  const c = findClaim(data, id);
+  if (c.status !== "draft") fail(`Đề nghị ${c.code} không còn chờ duyệt.`);
+  if (sameSigner({ id: c.preparedById, name: c.preparedBy }, by)) fail("Người lập đề nghị không được tự duyệt.");
+  assertOpen(data, c.date, "Đề nghị thanh toán");
+  if (c.purchaseId) {
+    const p = data.purchases.find((x) => x.id === c.purchaseId) ?? fail("Không tìm thấy phiếu nhập.");
+    if (p.status === "cancelled") fail("Phiếu nhập đã hủy.");
+    const due = purchaseTotal(p) - purchasePaid(data, p.id);
+    if ((c.purchaseAmount ?? 0) > due + 0.5) fail(`${p.code} chỉ còn nợ ${due.toLocaleString("vi-VN")}đ, đã được thanh toán phần khác.`);
+  }
+  const total = claimTotals(c).total;
+  const toAdvance = Math.max(0, Math.min(total, personBalance(data, c.employee).advance));
+  return patchClaim(data, id, {
+    status: "approved", approvedBy: by.name, approvedAt: at, toAdvance,
+    ...(by.id ? { approvedById: by.id } : {}),
+  });
+}
+
+export function rejectExpenseClaim(data: ErpData, id: string, reason: string, by: Signer, at: string): ErpData {
+  const c = findClaim(data, id);
+  if (c.status !== "draft") fail(`Đề nghị ${c.code} không còn chờ duyệt.`);
+  const why = String(reason ?? "").trim();
+  if (!why) fail("Vui lòng nhập lý do từ chối.");
+  return patchClaim(data, id, { status: "rejected", rejectReason: why, approvedBy: by.name, approvedAt: at, ...(by.id ? { approvedById: by.id } : {}) });
+}
+
+/** Only the preparer removes their own draft or rejected claim. */
+export function deleteExpenseClaim(data: ErpData, id: string, by: Signer): ErpData {
+  const c = findClaim(data, id);
+  if (c.status === "approved") fail("Đề nghị đã duyệt không xóa được; kế toán hủy nếu cần.");
+  if (!sameSigner({ id: c.preparedById, name: c.preparedBy }, by)) fail("Chỉ người lập được xóa đề nghị của mình.");
+  return { ...data, expenseClaims: data.expenseClaims.filter((x) => x.id !== id) };
+}
+
+/** Cancel an approved claim: the books reverse it on `date`. */
+export function voidExpenseClaim(data: ErpData, input: { id: string; date: ISODate; reason: string }, by: Signer, at: string): ErpData {
+  const c = findClaim(data, input.id);
+  if (!claimPosted(c)) fail("Chỉ hủy được đề nghị đã duyệt.");
+  const reason = String(input.reason ?? "").trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy.");
+  if (input.date < c.date) fail("Ngày hủy không được trước ngày chi.");
+  assertOpen(data, input.date, "Ngày hủy");
+  const owedPart = claimTotals(c).total - (c.toAdvance ?? 0);
+  if (personBalance(data, c.employee).owed - owedPart < -0.5)
+    fail(`Đã chi hoàn ứng cho ${c.employee} phần này. Hãy hủy phiếu chi hoàn ứng trước.`);
+  void at;
+  return patchClaim(data, c.id, { voidedAt: input.date, voidedBy: by.name, voidReason: reason });
 }
 
 /* ------------------------------------------------------------ period lock */

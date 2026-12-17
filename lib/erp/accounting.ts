@@ -6,7 +6,7 @@
  */
 import { NON_CASH_THRESHOLD } from "./accounts";
 import { accountBalance, profitAndLoss, type JournalEntry } from "./ledger";
-import { isPosted, orderTotals, purchaseSubtotal, purchaseVat, supplierKind } from "./ops";
+import { claimLineVat, claimPosted, claimTotals, isPosted, orderTotals, purchaseSubtotal, purchaseVat, supplierKind } from "./ops";
 import type { CashVoucher, ErpData, ISODate } from "./types";
 
 const inRange = (d: ISODate, from: ISODate, to: ISODate) => d >= from && d <= to;
@@ -117,6 +117,18 @@ export function cashWarnings(data: ErpData, from: ISODate, to: ISODate): CashWar
     g.codes.push(v.code);
     groups.set(key, g);
   }
+  // Paid in cash by staff out of their own pocket (đề nghị thanh toán): the same rule applies to the seller.
+  for (const c of data.expenseClaims ?? []) {
+    if (c.paidBy !== "cash" || !claimPosted(c) || !inRange(c.date, from, to)) continue;
+    const supplierId = c.purchaseId ? purchaseSupplier.get(c.purchaseId) : undefined;
+    const s = supplierId ? sup.get(supplierId) : undefined;
+    const party = s?.name ?? c.seller;
+    const key = `${c.date}|${supplierId ?? party.toLowerCase()}`;
+    const g = groups.get(key) ?? { date: c.date, party, amount: 0, codes: [], farmer: supplierKind(s) === "farmer" && Boolean(s) };
+    g.amount += claimTotals(c).total;
+    g.codes.push(c.code);
+    groups.set(key, g);
+  }
   return [...groups.values()].filter((g) => g.amount >= NON_CASH_THRESHOLD).sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
@@ -181,6 +193,26 @@ export function vatSummary(data: ErpData, from: ISODate, to: ISODate): VatSummar
       date, ref: p.code, invoiceNo: p.invoice?.no ?? "", invoiceSymbol: p.invoice?.symbol ?? "", invoiceDate: p.invoice?.date ?? date,
       supplier: s?.name ?? "", taxCode: s?.taxCode ?? "", subtotal: purchaseSubtotal(p), rate: p.vatRate ?? 0, vat,
     });
+  }
+  for (const c of data.expenseClaims ?? []) {
+    if (c.status !== "approved") continue;
+    const rates = new Map<number, { subtotal: number; vat: number }>();
+    for (const l of c.lines) {
+      if (!l.vatRate) continue;
+      const r = rates.get(l.vatRate) ?? { subtotal: 0, vat: 0 };
+      r.subtotal += l.amount;
+      r.vat += claimLineVat(l);
+      rates.set(l.vatRate, r);
+    }
+    for (const [rate, r] of rates) {
+      const row = {
+        date: c.date, ref: c.code, invoiceNo: c.invoice?.no ?? "", invoiceSymbol: c.invoice?.symbol ?? "", invoiceDate: c.invoice?.date ?? c.date,
+        supplier: c.seller, taxCode: c.sellerTaxCode ?? "", subtotal: r.subtotal, rate, vat: r.vat,
+      };
+      if (inRange(c.date, from, to)) input.push(row);
+      if (c.voidedAt && inRange(c.voidedAt, from, to))
+        input.push({ ...row, date: c.voidedAt, ref: `${c.code} (hủy)`, subtotal: -r.subtotal, vat: -r.vat });
+    }
   }
   const byDate = <T extends { date: ISODate }>(a: T, b: T) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   output.sort(byDate);

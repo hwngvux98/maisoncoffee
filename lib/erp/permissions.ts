@@ -5,6 +5,7 @@
  */
 import type { Command } from "./commands";
 import type { ErpData } from "./types";
+import { personKey } from "./ops";
 
 export type Role = "admin" | "accountant" | "sales" | "production";
 
@@ -19,7 +20,7 @@ export const ROLES: Record<Role, { label: string; description: string }> = {
   },
   accountant: {
     label: "Kế toán",
-    description: "Phiếu thu/chi, chuyển tiền, hủy phiếu, mua hàng & công nợ, phiếu kế toán (lập/duyệt phiếu người khác lập), sổ sách kế toán, khóa sổ.",
+    description: "Phiếu thu/chi, chuyển tiền, hủy phiếu, mua hàng & công nợ, phiếu kế toán và đề nghị thanh toán (lập/duyệt phiếu người khác lập), tạm ứng/hoàn ứng, sổ sách kế toán, khóa sổ.",
   },
   production: {
     label: "Kho & Sản xuất / QC",
@@ -42,6 +43,7 @@ export type Section =
   | "purchases"
   | "finance"
   | "accounting"
+  | "claims"
   | "settings"
   | "website"
   | "account";
@@ -57,6 +59,7 @@ const SECTIONS: Record<Section, Role[]> = {
   purchases: ["admin", "accountant", "production"],
   finance: ["admin", "accountant"],
   accounting: ["admin", "accountant"],
+  claims: ALL,
   settings: ["admin", "accountant"],
   website: ["admin", "sales"],
   account: ALL,
@@ -93,6 +96,11 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   approveJournal: ["admin", "accountant"],
   deleteJournal: ["admin", "accountant"],
   voidJournal: ["admin", "accountant"],
+  createClaim: ALL,
+  approveClaim: ["admin", "accountant"],
+  rejectClaim: ["admin", "accountant"],
+  deleteClaim: ALL,
+  voidClaim: ["admin", "accountant"],
   upsertWebProduct: ["admin", "sales"],
   deleteWebProduct: ["admin", "sales"],
   reorderWebProducts: ["admin", "sales"],
@@ -123,6 +131,11 @@ export function commandDenial(role: Role, cmd: Command, data?: ErpData): string 
       // Sales collect payment for orders; every other voucher is the accountant's.
       if (role === "sales" && (cmd.input.category !== "sale_receipt" || cmd.input.refType !== "order"))
         return "Sale chỉ lập được phiếu thu tiền cho đơn hàng.";
+      return null;
+    case "createClaim":
+      // Staff claim what they spent themselves; the accountant may enter anyone's.
+      if (role !== "accountant" && personKey(cmd.input.employee) !== personKey(cmd.by?.name ?? ""))
+        return "Bạn chỉ lập được đề nghị thanh toán cho khoản mình đã chi.";
       return null;
     case "setPeriodLock": {
       // Closing more days is routine; reopening a closed period is the admin's call.

@@ -22,6 +22,7 @@ export const COLLECTIONS = [
   "cashAccounts",
   "vouchers",
   "journalVouchers",
+  "expenseClaims",
   "lots",
   "qcChecks",
   "webProducts",

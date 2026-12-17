@@ -280,6 +280,9 @@ export type VoucherCategory =
   | "tax_payment" // nộp thuế (333)
   | "capital" // góp vốn (411)
   | "other_income" // thu nhập khác (711)
+  | "advance_out" // chi tạm ứng cho nhân viên (141)
+  | "advance_return" // nhân viên nộp lại tiền tạm ứng thừa (141)
+  | "reimbursement" // chi hoàn ứng cho người đã tự bỏ tiền chi hộ công ty (338)
   | "transfer_in"
   | "transfer_out";
 
@@ -341,6 +344,58 @@ export interface JournalVoucher {
   voidReason?: string;
 }
 
+/* ------------------------------------------- đề nghị thanh toán / hoàn ứng */
+
+/** One expense on a claim, before VAT. */
+export interface ExpenseClaimLine {
+  /** 153, 242, 6421, 6422, 635 or 811 (CLAIM_ACCOUNTS). */
+  account: string;
+  label: string;
+  amount: number;
+  vatRate?: number;
+}
+
+/**
+ * Đề nghị thanh toán: someone paid a company expense (or a supplier's
+ * purchase) out of their own pocket, or spent an advance. Once someone other
+ * than the preparer approves it, the expense is booked on the day it was
+ * spent: first against that person's open advance (Có 141), the rest as owed
+ * to them (Có 338) until a reimbursement voucher pays them back.
+ */
+export interface ExpenseClaim {
+  id: string;
+  code: string;
+  /** Day the money was spent. */
+  date: ISODate;
+  /** Who spent it (and is owed it); matched by name with vouchers' party. */
+  employee: string;
+  description: string;
+  /** Who sold it (shop, supplier): for the VAT list and the cash rule. */
+  seller: string;
+  sellerTaxCode?: string;
+  /** How the person paid the seller: cash, or card / bank transfer. */
+  paidBy: "cash" | "bank";
+  lines: ExpenseClaimLine[];
+  /** Pays (part of) a purchase instead of expenses: Nợ 331. */
+  purchaseId?: string;
+  purchaseAmount?: number;
+  invoice?: PurchaseInvoice;
+  status: "draft" | "approved" | "rejected";
+  preparedBy: string;
+  preparedById?: string;
+  preparedAt: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvedAt?: string;
+  /** Set on approval: the part settled against the person's advance (141). */
+  toAdvance?: number;
+  rejectReason?: string;
+  /** Cancelled after approval: reversed in the books on this day. */
+  voidedAt?: ISODate;
+  voidedBy?: string;
+  voidReason?: string;
+}
+
 export interface CompanyInfo {
   name: string;
   taxCode: string;
@@ -389,6 +444,8 @@ export interface ErpData {
   vouchers: CashVoucher[];
   /** Phiếu kế toán khác (manual journal entries). */
   journalVouchers: JournalVoucher[];
+  /** Đề nghị thanh toán / hoàn ứng. */
+  expenseClaims: ExpenseClaim[];
   lots: Lot[];
   qcChecks: QcCheck[];
   /** Products shown on the website (/shop), edited in Admin → Website. */

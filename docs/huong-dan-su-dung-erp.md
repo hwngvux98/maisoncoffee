@@ -17,7 +17,9 @@
 
 Mọi thao tác được ghi vào **Nhật ký thao tác** kèm đúng tên tài khoản và vai trò của người làm.
 
-**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho · Sản xuất & QC · Mua hàng · Tài chính · Kế toán · Website · Cài đặt (tùy vai trò).
+**Menu chính:** Tổng quan · Đơn hàng · Khách hàng · Kho · Sản xuất & QC · Mua hàng · Tài chính · Kế toán · Đề nghị thanh toán · Website · Cài đặt (tùy vai trò).
+
+**Tự bỏ tiền chi cho công ty?** (gửi mẫu, mua vật tư, công tác, trả tiền nhân cho hộ dân…) Vào **Đề nghị thanh toán → Lập đề nghị**: ngày chi, nội dung, người bán, số tiền, VAT và số hóa đơn (hóa đơn phải ghi tên, MST công ty), đã trả bằng tiền mặt hay thẻ/chuyển khoản. Nộp bản gốc hóa đơn/biên lai cho kế toán. Kế toán duyệt rồi chuyển khoản hoàn tiền. Khoản từ 5 triệu đồng trở lên hãy trả người bán bằng thẻ hoặc chuyển khoản, không trả tiền mặt.
 
 **Quy tắc vàng:**
 1. Góc trên hiển thị "Dữ liệu dùng chung · đã đồng bộ" — nếu không thấy, **đừng nhập liệu**, báo quản lý.
@@ -130,6 +132,15 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 2. Phiếu ở trạng thái **Chờ duyệt**, chưa vào sổ. Một người **khác** người lập (Kế toán hoặc Quản trị) bấm **Duyệt** thì phiếu mới vào sổ cái. Người lập không tự duyệt được, kể cả Quản trị; tên người lập và người duyệt do máy chủ ghi theo tài khoản đăng nhập.
 3. Phiếu nháp xóa được. Phiếu đã duyệt không sửa, không xóa: bấm **Hủy** để lập phiếu đảo.
 4. Tiền mặt/ngân hàng (111, 112), công nợ (131, 331) và hàng tồn kho (152–156) không ghi bằng phiếu kế toán, để sổ quỹ, công nợ và thẻ kho luôn khớp sổ cái.
+
+### 2.7 Đề nghị thanh toán, tạm ứng, hoàn ứng (menu **Đề nghị thanh toán**)
+1. **Nhân viên tự chi trước:** người chi lập đề nghị (chỉ được lập cho khoản mình chi; Kế toán/Quản trị lập hộ được). Đề nghị **Chờ duyệt** chưa vào sổ.
+2. **Duyệt:** Kế toán hoặc Quản trị (khác người lập) bấm **Duyệt** sau khi đối chiếu hóa đơn gốc, hoặc **Từ chối** kèm lý do. Khi duyệt, sổ ghi vào **ngày chi**: Nợ 6421/6422/153/242/635/811 (+ Nợ 133 nếu có VAT) / Có 338 (công ty nợ người chi). Nếu người đó đang giữ tạm ứng, phần đó trừ vào tạm ứng trước (Có 141).
+3. **Trả tiền một phiếu nhập** (VD anh trả tiền nhân cho hộ dân bằng tiền túi): chọn "Trả tiền một phiếu nhập hàng" → Nợ 331 / Có 338; phiếu nhập được tính là đã trả phần đó.
+4. **Hoàn tiền:** bảng **Công nợ theo người** → **Hoàn tiền** → phiếu chi loại "Chi hoàn ứng" (Nợ 338 / Có 112). Nên chuyển khoản vào tài khoản của người được hoàn.
+5. **Tạm ứng trước:** nút **Chi tạm ứng** (Nợ 141 / Có 111, 112). Người nhận tiêu xong thì lập đề nghị để quyết toán; tiền thừa nộp lại bằng **Thu lại tạm ứng** (Nợ 111 / Có 141).
+6. Đề nghị đã duyệt không xóa: Kế toán bấm **Hủy**, sổ ghi bút toán đảo vào ngày hủy. Không hủy được khi đã hoàn tiền phần đó (hủy phiếu chi hoàn ứng trước).
+7. Đề nghị trả người bán bằng tiền mặt từ 5 triệu đồng trở lên hiện ở **Kế toán → Kiểm tra** (không được trừ chi phí, không được khấu trừ VAT).
 
 **[Sắp có]**: luồng duyệt chi theo hạn mức, đối soát ngân hàng tự động, đối soát Shopee theo escrow, hoá đơn điện tử, khấu hao TSCĐ, bảng lương, xuất khẩu bằng USD.
 

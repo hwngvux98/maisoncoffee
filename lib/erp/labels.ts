@@ -67,6 +67,9 @@ export const VOUCHER_CATEGORIES: Record<VoucherCategory, string> = {
   tax_payment: "Nộp thuế",
   capital: "Góp vốn",
   other_income: "Thu nhập khác",
+  advance_out: "Chi tạm ứng",
+  advance_return: "Thu hoàn tạm ứng",
+  reimbursement: "Chi hoàn ứng",
   transfer_in: "Chuyển tiền đến",
   transfer_out: "Chuyển tiền đi",
 };

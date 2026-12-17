@@ -71,6 +71,7 @@ const TABLES: Record<Collection, { table: string; columns: Record<string, string
   cashAccounts: { table: "erp_cash_accounts", columns: { name: "name", kind: "kind" } },
   vouchers: { table: "erp_vouchers", columns: { code: "code", date: "date", account_id: "accountId", category: "category", ref_id: "refId" } },
   journalVouchers: { table: "erp_journal_vouchers", columns: { code: "code", date: "date", status: "status" } },
+  expenseClaims: { table: "erp_expense_claims", columns: { code: "code", date: "date", status: "status", employee: "employee" } },
   lots: { table: "erp_lots", columns: { code: "code", date: "date", item_id: "itemId", qc_status: "qcStatus", expiry: "expiry" } },
   qcChecks: { table: "erp_qc_checks", columns: { code: "code", date: "date", lot_id: "lotId", result: "result" } },
   webProducts: { table: "erp_web_products", columns: { slug: "slug" } },
@@ -260,6 +261,13 @@ create table if not exists erp_media (
     id: "007_journal_vouchers",
     run: async (tx) => {
       await tx.unsafe(collectionDDL("journalVouchers"));
+    },
+  },
+  {
+    // Đề nghị thanh toán / hoàn ứng (expenses paid from someone's own pocket, advances).
+    id: "008_expense_claims",
+    run: async (tx) => {
+      await tx.unsafe(collectionDDL("expenseClaims"));
     },
   },
 ];
