@@ -1,6 +1,6 @@
 import "server-only";
 import postgres from "postgres";
-import { applyCommand, DESTRUCTIVE, type Command } from "./commands";
+import { applyCommand, DESTRUCTIVE, stampSigner, type Command } from "./commands";
 import { assemble, COLLECTIONS, diffData, metaOf, type Collection, type Delta, type ErpMeta, type ErpRecord } from "./delta";
 import { ErpError } from "./ops";
 import { commandDenial, type Role } from "./permissions";
@@ -70,6 +70,7 @@ const TABLES: Record<Collection, { table: string; columns: Record<string, string
   adjustments: { table: "erp_adjustments", columns: { code: "code", date: "date", item_id: "itemId" } },
   cashAccounts: { table: "erp_cash_accounts", columns: { name: "name", kind: "kind" } },
   vouchers: { table: "erp_vouchers", columns: { code: "code", date: "date", account_id: "accountId", category: "category", ref_id: "refId" } },
+  journalVouchers: { table: "erp_journal_vouchers", columns: { code: "code", date: "date", status: "status" } },
   lots: { table: "erp_lots", columns: { code: "code", date: "date", item_id: "itemId", qc_status: "qcStatus", expiry: "expiry" } },
   qcChecks: { table: "erp_qc_checks", columns: { code: "code", date: "date", lot_id: "lotId", result: "result" } },
   webProducts: { table: "erp_web_products", columns: { slug: "slug" } },
@@ -254,6 +255,13 @@ create table if not exists erp_media (
       await tombstone(tx, "webProducts", remove, version);
     },
   },
+  {
+    // Accounting phase A: phiếu kế toán khác (manual journal entries with approval).
+    id: "007_journal_vouchers",
+    run: async (tx) => {
+      await tx.unsafe(collectionDDL("journalVouchers"));
+    },
+  },
 ];
 
 /** Older datasets may lack collections added later. */
@@ -401,8 +409,10 @@ export type ExecOutcome =
 /** Commands whose payload is too large or too sensitive for the activity log. */
 const NO_PAYLOAD: Command["type"][] = ["import", "reset"];
 
-export async function executeCommand(cmd: Command, actor: Actor): Promise<ExecOutcome> {
+export async function executeCommand(input: Command, actor: Actor): Promise<ExecOutcome> {
   await ensureSchema();
+  // Signatures (who prepared/approved) come from the session, never from the browser.
+  const cmd = stampSigner(input, { id: actor.id, name: actor.name }, new Date().toISOString());
   try {
     const out = await sql().begin(async (tx) => {
       const [m] = await tx<MetaRow[]>`select version, reset_version, meta from erp_meta where id = 1 for update`;

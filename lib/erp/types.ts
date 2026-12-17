@@ -160,6 +160,13 @@ export interface Order {
   cancelledAt?: ISODate;
 }
 
+/**
+ * "company": a business that issues VAT invoices. "farmer": a household that
+ * grows the coffee itself and sells without an invoice — its purchases go on
+ * the purchase register (bảng kê thu mua, mẫu 01/TNDN) instead.
+ */
+export type SupplierKind = "company" | "farmer";
+
 export interface Supplier {
   id: string;
   code: string;
@@ -167,6 +174,14 @@ export interface Supplier {
   phone: string;
   address: string;
   note: string;
+  /** Missing on suppliers created before accounting phase A: treated as "company". */
+  kind?: SupplierKind;
+  /** Mã số thuế (companies). */
+  taxCode?: string;
+  /** Số CCCD (farmers), required on the purchase register. */
+  idNumber?: string;
+  /** Bank and account number payments go to. */
+  bankAccount?: string;
 }
 
 export type PurchaseStatus = "ordered" | "received" | "cancelled";
@@ -175,6 +190,15 @@ export interface PurchaseLine {
   itemId: string;
   qty: number;
   unitCost: number;
+}
+
+/** The supplier's VAT invoice for a purchase. */
+export interface PurchaseInvoice {
+  /** Số hóa đơn. */
+  no: string;
+  /** Ký hiệu hóa đơn, e.g. 1C26TAA. */
+  symbol: string;
+  date: ISODate;
 }
 
 export interface Purchase {
@@ -186,6 +210,9 @@ export interface Purchase {
   lines: PurchaseLine[];
   status: PurchaseStatus;
   note: string;
+  /** Input VAT rate in percent (0, 5, 8, 10). Line prices exclude VAT. Missing = 0. */
+  vatRate?: number;
+  invoice?: PurchaseInvoice;
 }
 
 export interface ProductionInput extends BomLine {
@@ -248,8 +275,8 @@ export interface CashAccount {
 export type VoucherCategory =
   | "sale_receipt" // thu tiền khách hàng (gắn đơn hàng)
   | "supplier_payment" // trả tiền nhà cung cấp (gắn phiếu nhập)
-  | "expense_selling" // chi phí bán hàng (641)
-  | "expense_admin" // chi phí quản lý (642)
+  | "expense_selling" // chi phí bán hàng (6421)
+  | "expense_admin" // chi phí quản lý (6422)
   | "tax_payment" // nộp thuế (333)
   | "capital" // góp vốn (411)
   | "other_income" // thu nhập khác (711)
@@ -275,6 +302,41 @@ export interface CashVoucher {
   /** Set on a reversing voucher: the voucher it cancels. */
   reversalOf?: string;
   /** Set on a cancelled (voided) voucher: the reversing voucher, and why. */
+  voidedBy?: string;
+  voidReason?: string;
+}
+
+/* ------------------------------------------------------ journal vouchers */
+
+export interface JournalVoucherLine {
+  account: string;
+  debit: number;
+  credit: number;
+  note?: string;
+}
+
+/**
+ * Phiếu kế toán khác: a manual journal entry (accruals, allocations, tax,
+ * corrections) for what no business document covers. It reaches the ledger
+ * only once someone other than its preparer approves it. Approved vouchers
+ * are never edited: they are cancelled by an approved reversing voucher.
+ */
+export interface JournalVoucher {
+  id: string;
+  code: string;
+  date: ISODate;
+  description: string;
+  lines: JournalVoucherLine[];
+  status: "draft" | "approved";
+  preparedBy: string;
+  preparedById?: string;
+  preparedAt: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvedAt?: string;
+  /** On a reversing voucher: the voucher it cancels. */
+  reversalOf?: string;
+  /** On a cancelled voucher: its reversing voucher, and why. */
   voidedBy?: string;
   voidReason?: string;
 }
@@ -325,6 +387,8 @@ export interface ErpData {
   adjustments: StockAdjustment[];
   cashAccounts: CashAccount[];
   vouchers: CashVoucher[];
+  /** Phiếu kế toán khác (manual journal entries). */
+  journalVouchers: JournalVoucher[];
   lots: Lot[];
   qcChecks: QcCheck[];
   /** Products shown on the website (/shop), edited in Admin → Website. */

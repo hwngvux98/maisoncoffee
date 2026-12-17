@@ -19,7 +19,7 @@ export const ROLES: Record<Role, { label: string; description: string }> = {
   },
   accountant: {
     label: "Kế toán",
-    description: "Phiếu thu/chi, chuyển tiền, hủy phiếu, mua hàng & công nợ, sổ sách kế toán, khóa sổ.",
+    description: "Phiếu thu/chi, chuyển tiền, hủy phiếu, mua hàng & công nợ, phiếu kế toán (lập/duyệt phiếu người khác lập), sổ sách kế toán, khóa sổ.",
   },
   production: {
     label: "Kho & Sản xuất / QC",
@@ -89,6 +89,10 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   createTransfer: ["admin", "accountant"],
   voidVoucher: ["admin", "accountant"],
   setPeriodLock: ["admin", "accountant"],
+  createJournal: ["admin", "accountant"],
+  approveJournal: ["admin", "accountant"],
+  deleteJournal: ["admin", "accountant"],
+  voidJournal: ["admin", "accountant"],
   upsertWebProduct: ["admin", "sales"],
   deleteWebProduct: ["admin", "sales"],
   reorderWebProducts: ["admin", "sales"],

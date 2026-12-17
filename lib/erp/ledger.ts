@@ -1,39 +1,12 @@
 /**
  * General ledger, derived from source documents. Account codes follow the
- * Vietnamese chart of accounts (Thông tư 133/2016/TT-BTC, simplified).
+ * Vietnamese chart of accounts (Thông tư 133/2016/TT-BTC, lib/erp/accounts.ts).
  */
-import { isPosted, orderTotals, purchaseTotal } from "./ops";
+import { accountOf, CHART_OF_ACCOUNTS, debitNormal, type AccountType, type LedgerAccount } from "./accounts";
+import { isPosted, orderTotals, purchaseSubtotal, purchaseTotal, purchaseVat } from "./ops";
 import type { CashAccountKind, ErpData, ISODate, ItemKind } from "./types";
 
-export type AccountType = "asset" | "liability" | "equity" | "revenue" | "expense";
-
-export interface LedgerAccount {
-  code: string;
-  name: string;
-  type: AccountType;
-}
-
-export const CHART_OF_ACCOUNTS: LedgerAccount[] = [
-  { code: "111", name: "Tiền mặt", type: "asset" },
-  { code: "112", name: "Tiền gửi ngân hàng / ví điện tử", type: "asset" },
-  { code: "131", name: "Phải thu của khách hàng", type: "asset" },
-  { code: "152", name: "Nguyên liệu, vật liệu", type: "asset" },
-  { code: "154", name: "Chi phí SXKD dở dang (cà phê rang chưa đóng gói)", type: "asset" },
-  { code: "155", name: "Thành phẩm", type: "asset" },
-  { code: "331", name: "Phải trả cho người bán", type: "liability" },
-  { code: "3331", name: "Thuế GTGT phải nộp", type: "liability" },
-  { code: "411", name: "Vốn đầu tư của chủ sở hữu", type: "equity" },
-  { code: "511", name: "Doanh thu bán hàng và cung cấp dịch vụ", type: "revenue" },
-  { code: "711", name: "Thu nhập khác", type: "revenue" },
-  { code: "632", name: "Giá vốn hàng bán", type: "expense" },
-  { code: "641", name: "Chi phí bán hàng", type: "expense" },
-  { code: "642", name: "Chi phí quản lý doanh nghiệp", type: "expense" },
-  { code: "811", name: "Chi phí khác", type: "expense" },
-];
-
-export const ACCOUNT_NAME: Record<string, string> = Object.fromEntries(
-  CHART_OF_ACCOUNTS.map((a) => [a.code, a.name])
-);
+export { ACCOUNT_NAME, CHART_OF_ACCOUNTS, type AccountType, type LedgerAccount } from "./accounts";
 
 export function inventoryAccount(kind: ItemKind): string {
   return kind === "material" ? "152" : kind === "semi" ? "154" : "155";
@@ -166,16 +139,18 @@ export function buildJournal(data: ErpData): JournalEntry[] {
       const acc = inventoryAccount(itemKind.get(l.itemId) ?? "material");
       byAcc.set(acc, (byAcc.get(acc) ?? 0) + l.qty * l.unitCost);
     }
-    const total = purchaseTotal(p);
+    const subtotal = purchaseSubtotal(p);
+    const vat = purchaseVat(p);
     const lines = [...byAcc].map(([acc, v]) => dr(acc, Math.round(v)));
-    const diff = total - lines.reduce((s, l) => s + l.debit, 0);
+    const diff = subtotal - lines.reduce((s, l) => s + l.debit, 0);
     if (lines.length && diff) lines[0].debit += diff;
+    if (vat) lines.push(dr("133", vat));
     push({
       id: `${p.id}-in`,
       date: p.receivedDate ?? p.date,
       ref: p.code,
-      description: `Nhập kho — ${supplierName.get(p.supplierId) ?? ""}`,
-      lines: [...lines, cr("331", total)],
+      description: `Nhập kho — ${supplierName.get(p.supplierId) ?? ""}${p.invoice?.no ? ` · HĐ ${p.invoice.no}` : ""}`,
+      lines: [...lines, cr("331", purchaseTotal(p))],
     });
   }
 
@@ -221,8 +196,8 @@ export function buildJournal(data: ErpData): JournalEntry[] {
       case "capital": counter = "411"; break;
       case "other_income": counter = "711"; break;
       case "supplier_payment": counter = "331"; break;
-      case "expense_selling": counter = "641"; break;
-      case "expense_admin": counter = "642"; break;
+      case "expense_selling": counter = "6421"; break;
+      case "expense_admin": counter = "6422"; break;
       case "tax_payment": counter = "3331"; break;
       case "transfer_in": {
         const pair = data.vouchers.find((x) => x.transferId === v.transferId && x.id !== v.id);
@@ -233,6 +208,18 @@ export function buildJournal(data: ErpData): JournalEntry[] {
     }
     const lines = v.direction === "in" ? [dr(cash, v.amount), cr(counter, v.amount)] : [dr(counter, v.amount), cr(cash, v.amount)];
     push({ id: v.id, date: v.date, ref: v.code, description: v.label || v.note || v.party, lines });
+  }
+
+  // Phiếu kế toán khác: only approved ones are posted.
+  for (const j of data.journalVouchers ?? []) {
+    if (j.status !== "approved") continue;
+    push({
+      id: j.id,
+      date: j.date,
+      ref: j.code,
+      description: j.description,
+      lines: j.lines.map((l) => ({ account: l.account, debit: l.debit, credit: l.credit })),
+    });
   }
 
   entries.sort((a, b) => (a.date === b.date ? a.ref.localeCompare(b.ref) : a.date < b.date ? -1 : 1));
@@ -253,6 +240,7 @@ function split(balance: number): [number, number] {
   return balance >= 0 ? [balance, 0] : [0, -balance];
 }
 
+/** Bảng cân đối tài khoản (mẫu F01-DNN): every account in the chart. */
 export function trialBalance(journal: JournalEntry[], from: ISODate, to: ISODate): TrialRow[] {
   return CHART_OF_ACCOUNTS.map((account) => {
     let before = 0;
@@ -275,27 +263,45 @@ export function trialBalance(journal: JournalEntry[], from: ISODate, to: ISODate
   });
 }
 
+/** True when a trial-balance row has nothing to show. */
+export function isEmptyRow(r: TrialRow): boolean {
+  return !r.openingDebit && !r.openingCredit && !r.debit && !r.credit;
+}
+
 /** Signed balance in the account's normal direction at a date (inclusive). */
 export function accountBalance(journal: JournalEntry[], code: string, upTo: ISODate, from?: ISODate): number {
-  const acc = CHART_OF_ACCOUNTS.find((a) => a.code === code);
-  const debitNormal = acc?.type === "asset" || acc?.type === "expense";
   let bal = 0;
   for (const e of journal) {
     if (e.date > upTo || (from && e.date < from)) continue;
     for (const l of e.lines) if (l.account === code) bal += l.debit - l.credit;
   }
-  return debitNormal ? bal : -bal;
+  const v = debitNormal(accountOf(code)) ? bal : -bal;
+  return v === 0 ? 0 : v; // no -0
 }
 
 export interface ProfitAndLoss {
+  /** 511, net of cancellations. */
   revenue: number;
   cogs: number;
   grossProfit: number;
+  /** 6421 */
   selling: number;
+  /** 6422 */
   admin: number;
+  /** 515 */
+  finIncome: number;
+  /** 635 */
+  finExpense: number;
+  /** Lợi nhuận thuần từ hoạt động kinh doanh (B02-DNN mã 30). */
   operatingProfit: number;
   otherIncome: number;
   otherExpense: number;
+  otherProfit: number;
+  /** Tổng lợi nhuận kế toán trước thuế (mã 50). */
+  profitBeforeTax: number;
+  /** 821 */
+  cit: number;
+  /** Lợi nhuận sau thuế (mã 60). */
   netProfit: number;
 }
 
@@ -303,39 +309,57 @@ export function profitAndLoss(journal: JournalEntry[], from: ISODate, to: ISODat
   const b = (code: string) => accountBalance(journal, code, to, from);
   const revenue = b("511");
   const cogs = b("632");
-  const selling = b("641");
-  const admin = b("642");
+  const selling = b("6421");
+  const admin = b("6422");
+  const finIncome = b("515");
+  const finExpense = b("635");
   const otherIncome = b("711");
   const otherExpense = b("811");
+  const cit = b("821");
   const grossProfit = revenue - cogs;
-  const operatingProfit = grossProfit - selling - admin;
+  const operatingProfit = grossProfit + finIncome - finExpense - selling - admin;
+  const otherProfit = otherIncome - otherExpense;
+  const profitBeforeTax = operatingProfit + otherProfit;
   return {
-    revenue, cogs, grossProfit, selling, admin, operatingProfit, otherIncome, otherExpense,
-    netProfit: operatingProfit + otherIncome - otherExpense,
+    revenue, cogs, grossProfit, selling, admin, finIncome, finExpense, operatingProfit,
+    otherIncome, otherExpense, otherProfit, profitBeforeTax, cit,
+    netProfit: profitBeforeTax - cit,
   };
 }
 
+export interface BalanceSheetRow {
+  code: string;
+  name: string;
+  amount: number;
+}
+
 export interface BalanceSheet {
-  assets: { code: string; name: string; amount: number }[];
-  liabilities: { code: string; name: string; amount: number }[];
-  equity: { code: string; name: string; amount: number }[];
+  assets: BalanceSheetRow[];
+  liabilities: BalanceSheetRow[];
+  equity: BalanceSheetRow[];
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number;
 }
 
+/**
+ * Balances by account at a date. Profit not yet closed into 421 (the ledger
+ * holds no closing entries) is added to 421, so assets = liabilities + equity
+ * at any date. Accounts with a zero balance are left out.
+ */
 export function balanceSheet(journal: JournalEntry[], at: ISODate): BalanceSheet {
   const rows = (type: AccountType) =>
-    CHART_OF_ACCOUNTS.filter((a) => a.type === type).map((a) => ({
-      code: a.code,
-      name: a.name,
-      amount: accountBalance(journal, a.code, at),
-    }));
+    CHART_OF_ACCOUNTS.filter((a) => a.type === type && a.code !== "421")
+      .map((a) => {
+        const amount = accountBalance(journal, a.code, at);
+        // A contra asset (214) is shown as a negative asset.
+        return { code: a.code, name: a.name, amount: a.contra ? -amount : amount };
+      })
+      .filter((r) => Math.abs(r.amount) >= 0.5);
   const assets = rows("asset");
   const liabilities = rows("liability");
-  const equityRows = rows("equity");
-  const retained = profitAndLoss(journal, "0000-01-01", at).netProfit;
-  const equity = [...equityRows, { code: "421", name: "Lợi nhuận sau thuế chưa phân phối", amount: retained }];
+  const retained = accountBalance(journal, "421", at) + profitAndLoss(journal, "0000-01-01", at).netProfit;
+  const equity = [...rows("equity"), { code: "421", name: "Lợi nhuận sau thuế chưa phân phối", amount: retained }];
   const sum = (r: { amount: number }[]) => r.reduce((s, x) => s + x.amount, 0);
   return {
     assets, liabilities, equity,
@@ -343,4 +367,29 @@ export function balanceSheet(journal: JournalEntry[], at: ISODate): BalanceSheet
     totalLiabilities: sum(liabilities),
     totalEquity: sum(equity),
   };
+}
+
+/**
+ * Bút toán kết chuyển cuối kỳ: revenue and expense accounts closed into 911,
+ * and the result into 421. Shown for the period; not posted to the journal,
+ * so period reports keep their detail.
+ */
+export function closingEntries(journal: JournalEntry[], from: ISODate, to: ISODate): JournalEntry[] {
+  const out: JournalEntry[] = [];
+  let result = 0;
+  for (const a of CHART_OF_ACCOUNTS) {
+    if (a.type !== "revenue" && a.type !== "expense") continue;
+    const amount = Math.round(accountBalance(journal, a.code, to, from));
+    if (!amount) continue;
+    if (a.type === "revenue") {
+      result += amount;
+      out.push({ id: `kc-${a.code}`, date: to, ref: "KC", description: `Kết chuyển ${a.name}`, lines: [dr(a.code, amount), cr("911", amount)] });
+    } else {
+      result -= amount;
+      out.push({ id: `kc-${a.code}`, date: to, ref: "KC", description: `Kết chuyển ${a.name}`, lines: [dr("911", amount), cr(a.code, amount)] });
+    }
+  }
+  if (result > 0) out.push({ id: "kc-421", date: to, ref: "KC", description: "Kết chuyển lãi", lines: [dr("911", result), cr("421", result)] });
+  if (result < 0) out.push({ id: "kc-421", date: to, ref: "KC", description: "Kết chuyển lỗ", lines: [dr("421", -result), cr("911", -result)] });
+  return out;
 }

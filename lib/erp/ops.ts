@@ -11,12 +11,15 @@ import type {
   ErpData,
   ISODate,
   Item,
+  JournalVoucher,
+  JournalVoucherLine,
   Lot,
   LotSource,
   Order,
   OrderLine,
   OrderStatus,
   Purchase,
+  PurchaseInvoice,
   PurchaseLine,
   ProductionBatch,
   ProductionInput,
@@ -31,6 +34,7 @@ import type {
   WebProduct,
 } from "./types";
 import { addDays } from "./format";
+import { accountOf, DOCUMENT_ACCOUNTS, VAT_RATES } from "./accounts";
 import { defaultGrind, GRIND_ERP_LABELS, isGrind, type Grind } from "@/lib/grinds";
 
 let uidCounter = 0;
@@ -317,8 +321,12 @@ export function upsertSupplier(
   input: Omit<Supplier, "code" | "id"> & Partial<Pick<Supplier, "id" | "code">>
 ): [ErpData, Supplier] {
   if (!input.name.trim()) fail("Tên nhà cung cấp không được để trống.");
+  if (input.kind && input.kind !== "company" && input.kind !== "farmer") fail("Loại nhà cung cấp không hợp lệ.");
   if (input.id && data.suppliers.some((s) => s.id === input.id)) {
-    const updated = { ...(data.suppliers.find((s) => s.id === input.id) as Supplier), ...input } as Supplier;
+    const current = data.suppliers.find((s) => s.id === input.id) as Supplier;
+    if (input.kind && input.kind !== (current.kind ?? "company") && data.purchases.some((p) => p.supplierId === input.id && p.status !== "cancelled"))
+      fail("Nhà cung cấp đã có phiếu mua, không đổi được loại (doanh nghiệp / nông hộ).");
+    const updated = { ...current, ...input } as Supplier;
     return [
       { ...data, suppliers: data.suppliers.map((s) => (s.id === input.id ? updated : s)) },
       updated,
@@ -490,8 +498,32 @@ export function orderPaid(data: ErpData, orderId: string): number {
 
 /* --------------------------------------------------------------- purchases */
 
-export function purchaseTotal(p: Pick<Purchase, "lines">): number {
+/** Goods value before VAT. */
+export function purchaseSubtotal(p: Pick<Purchase, "lines">): number {
   return round(p.lines.reduce((s, l) => s + l.qty * l.unitCost, 0));
+}
+
+/** Input VAT on the supplier's invoice (TK 133). */
+export function purchaseVat(p: Pick<Purchase, "lines" | "vatRate">): number {
+  return round((purchaseSubtotal(p) * (p.vatRate ?? 0)) / 100);
+}
+
+/** What is owed to the supplier: goods plus VAT. */
+export function purchaseTotal(p: Pick<Purchase, "lines" | "vatRate">): number {
+  return purchaseSubtotal(p) + purchaseVat(p);
+}
+
+export function supplierKind(s: Pick<Supplier, "kind"> | undefined): "company" | "farmer" {
+  return s?.kind === "farmer" ? "farmer" : "company";
+}
+
+export interface PurchaseInput {
+  date: ISODate;
+  supplierId: string;
+  lines: PurchaseLine[];
+  note: string;
+  vatRate?: number;
+  invoice?: PurchaseInvoice;
 }
 
 export function purchasePaid(data: ErpData, purchaseId: string): number {
@@ -502,18 +534,31 @@ export function purchasePaid(data: ErpData, purchaseId: string): number {
   return s;
 }
 
-export function createPurchase(
-  data: ErpData,
-  input: { date: ISODate; supplierId: string; lines: PurchaseLine[]; note: string }
-): [ErpData, Purchase] {
-  if (!data.suppliers.some((s) => s.id === input.supplierId)) fail("Vui lòng chọn nhà cung cấp.");
+export function createPurchase(data: ErpData, input: PurchaseInput): [ErpData, Purchase] {
+  const supplier = data.suppliers.find((s) => s.id === input.supplierId) ?? fail("Vui lòng chọn nhà cung cấp.");
   if (input.lines.length === 0) fail("Phiếu nhập phải có ít nhất 1 dòng.");
   for (const l of input.lines) {
     if (!(l.qty > 0)) fail("Số lượng phải lớn hơn 0.");
     if (l.unitCost < 0) fail("Đơn giá không hợp lệ.");
   }
+  const vatRate = Number(input.vatRate ?? 0);
+  if (!(VAT_RATES as readonly number[]).includes(vatRate)) fail("Thuế suất GTGT phải là 0%, 5%, 8% hoặc 10%.");
+  const invoice = input.invoice && input.invoice.no.trim()
+    ? { no: input.invoice.no.trim(), symbol: input.invoice.symbol.trim(), date: input.invoice.date || input.date }
+    : undefined;
+  if (supplierKind(supplier) === "farmer") {
+    // Bought straight from the grower: no invoice, no input VAT; it goes on the purchase register.
+    if (vatRate || invoice) fail("Mua của nông hộ không có hóa đơn và thuế GTGT đầu vào; phiếu sẽ vào bảng kê thu mua 01/TNDN.");
+  } else if (vatRate && !invoice) {
+    fail("Có thuế GTGT đầu vào thì phải nhập số hóa đơn của người bán.");
+  }
   const [code, counters] = nextCode(data, "PN");
-  const purchase: Purchase = { ...input, id: uid("po"), code, status: "ordered" };
+  const purchase: Purchase = {
+    date: input.date, supplierId: input.supplierId, lines: input.lines, note: input.note,
+    id: uid("po"), code, status: "ordered",
+    ...(vatRate ? { vatRate } : {}),
+    ...(invoice ? { invoice } : {}),
+  };
   return [{ ...data, counters, purchases: [...data.purchases, purchase] }, purchase];
 }
 
@@ -919,6 +964,119 @@ export function voidVoucher(
       ],
     },
     reversals,
+  ];
+}
+
+/* ------------------------------------------------------- journal vouchers */
+
+export interface JournalInput {
+  date: ISODate;
+  description: string;
+  lines: JournalVoucherLine[];
+}
+
+/** Who sends a command, as stamped by the server (never taken from the browser). */
+export interface Signer {
+  id?: string;
+  name: string;
+}
+
+function sameSigner(a: { id?: string; name: string }, b: Signer): boolean {
+  return a.id && b.id ? a.id === b.id : a.name === b.name;
+}
+
+function cleanJournalLines(lines: JournalVoucherLine[]): JournalVoucherLine[] {
+  if (!Array.isArray(lines)) fail("Phiếu kế toán không hợp lệ.");
+  const out: JournalVoucherLine[] = [];
+  for (const l of lines) {
+    const debit = round(Number(l.debit) || 0);
+    const credit = round(Number(l.credit) || 0);
+    if (!debit && !credit) continue;
+    const account = String(l.account ?? "").trim();
+    const acc = accountOf(account) ?? fail(`Tài khoản ${account || "(trống)"} không có trong hệ thống tài khoản.`);
+    if (DOCUMENT_ACCOUNTS[account]) fail(`TK ${account} (${acc.name}) được ghi qua ${DOCUMENT_ACCOUNTS[account]}, không ghi bằng phiếu kế toán.`);
+    if (debit < 0 || credit < 0) fail("Số tiền không được âm.");
+    if (debit && credit) fail(`Mỗi dòng chỉ ghi Nợ hoặc Có (TK ${account}).`);
+    const note = String(l.note ?? "").trim();
+    out.push({ account, debit, credit, ...(note ? { note } : {}) });
+  }
+  if (out.length < 2) fail("Phiếu kế toán cần ít nhất 2 dòng có số tiền.");
+  const d = out.reduce((s, l) => s + l.debit, 0);
+  const c = out.reduce((s, l) => s + l.credit, 0);
+  if (d !== c) fail(`Tổng Nợ (${d.toLocaleString("vi-VN")}) phải bằng tổng Có (${c.toLocaleString("vi-VN")}).`);
+  return out;
+}
+
+/** Prepare a manual journal voucher. It stays a draft until someone else approves it. */
+export function createJournalVoucher(data: ErpData, input: JournalInput, by: Signer, at: string): [ErpData, JournalVoucher] {
+  if (!input.date) fail("Vui lòng chọn ngày chứng từ.");
+  assertOpen(data, input.date, "Phiếu kế toán");
+  const description = String(input.description ?? "").trim();
+  if (!description) fail("Vui lòng nhập diễn giải.");
+  const lines = cleanJournalLines(input.lines);
+  const [code, counters] = nextCode(data, "PKT");
+  const j: JournalVoucher = {
+    id: uid("jv"), code, date: input.date, description, lines, status: "draft",
+    preparedBy: by.name, preparedAt: at, ...(by.id ? { preparedById: by.id } : {}),
+  };
+  return [{ ...data, counters, journalVouchers: [...(data.journalVouchers ?? []), j] }, j];
+}
+
+/** Approve (post) a draft. The preparer may not approve their own voucher. */
+export function approveJournalVoucher(data: ErpData, id: string, by: Signer, at: string): ErpData {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "draft") fail(`Phiếu ${j.code} đã được duyệt.`);
+  if (sameSigner({ id: j.preparedById, name: j.preparedBy }, by)) fail("Người lập phiếu không được tự duyệt phiếu của mình.");
+  assertOpen(data, j.date, "Phiếu kế toán");
+  return {
+    ...data,
+    journalVouchers: data.journalVouchers.map((x) =>
+      x.id === id ? { ...x, status: "approved", approvedBy: by.name, approvedAt: at, ...(by.id ? { approvedById: by.id } : {}) } : x
+    ),
+  };
+}
+
+/** Throw away a draft (never posted, so nothing to reverse). */
+export function deleteJournalDraft(data: ErpData, id: string): ErpData {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "draft") fail("Phiếu đã duyệt không xóa được; hãy hủy bằng phiếu đảo.");
+  return { ...data, journalVouchers: data.journalVouchers.filter((x) => x.id !== id) };
+}
+
+/**
+ * Cancel an approved voucher with a reversing voucher (debits and credits
+ * swapped) on `date`. The reversal is approved by whoever cancels, so the
+ * books net to zero at once; the original stays, marked as cancelled.
+ */
+export function voidJournalVoucher(
+  data: ErpData,
+  input: { id: string; date: ISODate; reason: string },
+  by: Signer,
+  at: string
+): [ErpData, JournalVoucher] {
+  const j = (data.journalVouchers ?? []).find((x) => x.id === input.id) ?? fail("Không tìm thấy phiếu kế toán.");
+  if (j.status !== "approved") fail("Chỉ hủy được phiếu đã duyệt; phiếu nháp thì xóa.");
+  if (j.reversalOf) fail("Đây là phiếu đảo, không hủy được.");
+  if (j.voidedBy) fail(`Phiếu ${j.code} đã được hủy trước đó.`);
+  const reason = String(input.reason ?? "").trim();
+  if (!reason) fail("Vui lòng nhập lý do hủy phiếu.");
+  if (input.date < j.date) fail("Ngày hủy không được trước ngày chứng từ.");
+  assertOpen(data, input.date, "Ngày hủy phiếu");
+  const [code, counters] = nextCode(data, "PKT");
+  const r: JournalVoucher = {
+    id: uid("jv"), code, date: input.date, description: `Hủy phiếu ${j.code}: ${reason}`,
+    lines: j.lines.map((l) => ({ ...l, debit: l.credit, credit: l.debit })),
+    status: "approved", reversalOf: j.id,
+    preparedBy: by.name, preparedAt: at, approvedBy: by.name, approvedAt: at,
+    ...(by.id ? { preparedById: by.id, approvedById: by.id } : {}),
+  };
+  return [
+    {
+      ...data,
+      counters,
+      journalVouchers: [...data.journalVouchers.map((x) => (x.id === j.id ? { ...x, voidedBy: r.id, voidReason: reason } : x)), r],
+    },
+    r,
   ];
 }
 

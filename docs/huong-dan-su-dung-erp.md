@@ -94,7 +94,7 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 
 ### 2.1 Việc mỗi ngày
 1. **Ghi nhận tiền về**: với mỗi khoản chuyển khoản/COD về → mở đơn hàng tương ứng → nút **Thu tiền** (chọn tài khoản nhận: tiền mặt / ngân hàng / ví). Phiếu thu gắn đơn tự giảm công nợ khách.
-2. **Phiếu chi**: *Tài chính → Lập phiếu chi* → chọn loại: trả nhà cung cấp (gắn phiếu mua), chi phí bán hàng (641), chi phí quản lý (642), nộp thuế, khác → ghi *Khoản mục* (Lương, Thuê mặt bằng, Marketing…) và *Đối tượng*.
+2. **Phiếu chi**: *Tài chính → Lập phiếu chi* → chọn loại: trả nhà cung cấp (gắn phiếu mua), chi phí bán hàng (6421), chi phí quản lý (6422), nộp thuế, khác → ghi *Khoản mục* (Lương, Thuê mặt bằng, Marketing…) và *Đối tượng*.
 3. **Chuyển tiền nội bộ** (VD nộp tiền mặt vào ngân hàng): *Tài chính → Chuyển tiền nội bộ*.
 4. Đối chiếu số dư **Sổ quỹ** với sao kê ngân hàng/quỹ tiền mặt thực tế.
 
@@ -105,12 +105,18 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 
 ### 2.3 Cuối tháng
 1. Phối hợp kho **kiểm kê** (mục 3.4) trước khi chốt số.
-2. **Kế toán**: xem *Cân đối phát sinh* (tổng Nợ = tổng Có), *Kết quả kinh doanh*, *Bảng cân đối kế toán*, *Nhật ký chung*, *Sổ cái từng tài khoản*.
-3. Xuất CSV khi cần gửi dịch vụ kế toán/thuế.
+2. **Phiếu kế toán** cho các bút toán không có chứng từ nghiệp vụ (mục 2.6): trích lương, BHXH, khấu hao, phân bổ chi phí trả trước, thuế TNDN. Nhờ người thứ hai duyệt.
+3. **Kế toán → Kiểm tra**: không còn phiếu kế toán chờ duyệt; xem các khoản chi tiền mặt từ 5 triệu đ (không được tính chi phí được trừ theo NĐ 320/2025).
+4. **Kế toán → Bảng kê 01/TNDN**: bổ sung CCCD, địa chỉ còn thiếu của nông hộ, xuất CSV, in và trình người đại diện theo pháp luật ký.
+5. **Kế toán → Thuế GTGT**: bảng kê mua vào/bán ra để lập tờ khai 01/GTGT trên eTax/HTKK.
+6. Xem *Cân đối tài khoản (F01-DNN)* (tổng Nợ = tổng Có), *Kết quả kinh doanh (B02-DNN)* kèm bút toán kết chuyển, *Tình hình tài chính (B01a-DNN)*, *Nhật ký chung*, *Sổ cái từng tài khoản*.
+7. Xuất CSV khi cần gửi dịch vụ kế toán/thuế.
 4. Báo cáo *Lưu chuyển tiền tệ* tháng (Tài chính → Dòng tiền).
 
 ### 2.4 Lưu ý quan trọng
-- Sổ cái **tự sinh** từ đơn hàng, phiếu mua, lệnh sản xuất, điều chỉnh kho và phiếu thu/chi — không có màn hình nhập bút toán tay. Sai sổ ⇒ sửa ở chứng từ gốc.
+- Sổ cái **tự sinh** từ đơn hàng, phiếu mua, lệnh sản xuất, điều chỉnh kho, phiếu thu/chi và **phiếu kế toán đã duyệt**. Sai sổ ⇒ sửa ở chứng từ gốc.
+- **Mua hàng có hóa đơn**: khi tạo phiếu mua của doanh nghiệp, nhập số hóa đơn, ký hiệu, ngày và thuế suất GTGT (đơn giá là giá chưa thuế). Thuế vào TK 133, công nợ 331 gồm cả thuế. Có thuế mà không có số hóa đơn thì hệ thống không cho lưu.
+- **Mua của nông hộ**: nhà cung cấp loại *Nông hộ* (ghi CCCD, địa chỉ thôn bản, tài khoản ngân hàng). Phiếu mua không có hóa đơn, không thuế, tự vào bảng kê 01/TNDN. Trả từ 5 triệu đ/hộ/ngày phải chuyển khoản.
 - **Phiếu không bị xóa.** Lập sai → bấm nút **Hủy phiếu** (biểu tượng mũi tên quay lại) ở Tài chính → Sổ quỹ hoặc trong đơn hàng, chọn **ngày hủy** và nhập **lý do**. Hệ thống lập **phiếu đảo** ngược chiều cùng số tiền (VD hủy PT0012 → tạo PC0045 "Hủy phiếu PT0012"); phiếu gốc hiện gạch ngang với nhãn *Đã hủy*. Sổ quỹ, công nợ và sổ cái trở về như trước. Hủy một phiếu chuyển tiền sẽ đảo cả hai phiếu.
 - Hoàn tiền cho khách: hủy phiếu thu của đơn, rồi để Sale hủy đơn.
 
@@ -119,7 +125,13 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 2. Từ đó không ai tạo, sửa hay hủy được chứng từ có ngày ≤ ngày khóa (kể cả Quản trị, trừ khi mở khóa). Sai sót phát hiện sau → điều chỉnh bằng chứng từ trong kỳ đang mở (VD hủy phiếu với ngày hủy là hôm nay).
 3. Kế toán chỉ được **khóa thêm**; muốn **mở lại** kỳ đã khóa phải nhờ Quản trị (và ghi rõ lý do).
 
-**[Sắp có]**: đối soát ngân hàng tự động, đối soát Shopee theo escrow, hoá đơn điện tử, khấu hao TSCĐ, lương, thuế GTGT đầu vào (133).
+### 2.6 Phiếu kế toán khác (lập – duyệt)
+1. **Kế toán → Phiếu kế toán → Lập phiếu**: ngày, diễn giải, các dòng Nợ/Có (tổng Nợ phải bằng tổng Có). VD trích lương: Nợ 6422 / Có 334; thuế TNDN tạm tính: Nợ 821 / Có 3334.
+2. Phiếu ở trạng thái **Chờ duyệt**, chưa vào sổ. Một người **khác** người lập (Kế toán hoặc Quản trị) bấm **Duyệt** thì phiếu mới vào sổ cái. Người lập không tự duyệt được, kể cả Quản trị; tên người lập và người duyệt do máy chủ ghi theo tài khoản đăng nhập.
+3. Phiếu nháp xóa được. Phiếu đã duyệt không sửa, không xóa: bấm **Hủy** để lập phiếu đảo.
+4. Tiền mặt/ngân hàng (111, 112), công nợ (131, 331) và hàng tồn kho (152–156) không ghi bằng phiếu kế toán, để sổ quỹ, công nợ và thẻ kho luôn khớp sổ cái.
+
+**[Sắp có]**: luồng duyệt chi theo hạn mức, đối soát ngân hàng tự động, đối soát Shopee theo escrow, hoá đơn điện tử, khấu hao TSCĐ, bảng lương, xuất khẩu bằng USD.
 
 ---
 

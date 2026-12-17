@@ -3,12 +3,15 @@
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { useData } from "@/lib/erp/store";
-import { ACCOUNT_NAME, CHART_OF_ACCOUNTS, balanceSheet, buildJournal, profitAndLoss, trialBalance, type JournalEntry } from "@/lib/erp/ledger";
+import { ACCOUNT_NAME, CHART_OF_ACCOUNTS, buildJournal, closingEntries, isEmptyRow, profitAndLoss, trialBalance, type JournalEntry } from "@/lib/erp/ledger";
+import { debitNormal } from "@/lib/erp/accounts";
+import { financialPosition, incomeStatement, type StatementLine } from "@/lib/erp/accounting";
+import { ChecksReport, JournalVouchers, RegisterReport, VatReport } from "./AccountingExtra";
 import { addMonths, dateVN, endOfMonth, money, moneyShort, monthLabel, startOfMonth, todayISO } from "@/lib/erp/format";
 import { downloadCsv } from "@/lib/erp/csv";
 import { Button, Card, Empty, Field, PageHeader, ShowMore, Stat, TableWrap, Tabs, cx, inputClass, td, tdR, th, thR, useLimit } from "../ui";
 
-type Tab = "pl" | "bs" | "tb" | "journal" | "ledger";
+type Tab = "pl" | "bs" | "tb" | "journal" | "ledger" | "jv" | "vat" | "register" | "checks";
 type Preset = "month" | "prev" | "quarter" | "year" | "custom";
 
 function presetRange(p: Preset, today: string): [string, string] {
@@ -35,13 +38,15 @@ export function AccountingView() {
   const [from, to] = preset === "custom" ? custom : presetRange(preset, today);
   const pl = profitAndLoss(journal, from, to);
   const tb = trialBalance(journal, from, to);
+  const tbRows = tb.filter((r) => !isEmptyRow(r));
+  const pendingJv = (data.journalVouchers ?? []).filter((j) => j.status === "draft").length;
   const tbBalanced = Math.abs(tb.reduce((s, r) => s + r.closingDebit - r.closingCredit, 0)) < 1;
 
   return (
     <>
       <PageHeader
         title="Kế toán"
-        subtitle="Bút toán kép được tự động sinh từ đơn hàng, nhập kho, sản xuất và phiếu thu/chi (hệ thống tài khoản theo TT133, rút gọn)."
+        subtitle="Bút toán kép tự sinh từ đơn hàng, phiếu mua, sản xuất, phiếu thu/chi và phiếu kế toán đã duyệt. Hệ thống tài khoản theo Thông tư 133/2016/TT-BTC."
       />
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3 p-3">
@@ -73,25 +78,37 @@ export function AccountingView() {
         <Stat label="Doanh thu thuần" value={moneyShort(pl.revenue)} />
         <Stat label="Lợi nhuận gộp" value={moneyShort(pl.grossProfit)} sub={pl.revenue ? `Biên ${((pl.grossProfit / pl.revenue) * 100).toFixed(1)}%` : undefined} />
         <Stat label="Chi phí hoạt động" value={moneyShort(pl.selling + pl.admin)} />
-        <Stat label="Lợi nhuận trước thuế" value={moneyShort(pl.netProfit)} tone={pl.netProfit < 0 ? "bad" : "good"} sub={pl.revenue ? `Biên ròng ${((pl.netProfit / pl.revenue) * 100).toFixed(1)}%` : undefined} />
+        <Stat label="Lợi nhuận trước thuế" value={moneyShort(pl.profitBeforeTax)} tone={pl.profitBeforeTax < 0 ? "bad" : "good"} sub={pl.revenue ? `Biên ${((pl.profitBeforeTax / pl.revenue) * 100).toFixed(1)}%` : undefined} />
       </div>
 
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: "pl", label: "Kết quả kinh doanh" },
-          { id: "bs", label: "Bảng cân đối kế toán" },
-          { id: "tb", label: "Cân đối số phát sinh" },
+          { id: "pl", label: "Kết quả kinh doanh (B02)" },
+          { id: "bs", label: "Tình hình tài chính (B01a)" },
+          { id: "tb", label: "Cân đối tài khoản (F01)" },
           { id: "journal", label: "Nhật ký chung" },
           { id: "ledger", label: "Sổ cái" },
+          { id: "jv", label: pendingJv ? `Phiếu kế toán (${pendingJv} chờ duyệt)` : "Phiếu kế toán" },
+          { id: "vat", label: "Thuế GTGT" },
+          { id: "register", label: "Bảng kê 01/TNDN" },
+          { id: "checks", label: "Kiểm tra" },
         ]}
       />
 
       {tab === "pl" && <PLReport journal={journal} from={from} to={to} />}
       {tab === "bs" && <BSReport journal={journal} at={to} />}
       {tab === "tb" && (
-        <Card title={`Bảng cân đối số phát sinh ${dateVN(from)} – ${dateVN(to)}`}>
+        <Card
+          title={`Bảng cân đối tài khoản (mẫu F01-DNN) ${dateVN(from)} – ${dateVN(to)}`}
+          actions={
+            <Button size="sm" onClick={() => downloadCsv(`can-doi-tai-khoan_${from}_${to}.csv`, ["TK", "Tên tài khoản", "Dư Nợ đầu kỳ", "Dư Có đầu kỳ", "PS Nợ", "PS Có", "Dư Nợ cuối kỳ", "Dư Có cuối kỳ"],
+              tbRows.map((r) => [r.account.code, r.account.name, r.openingDebit, r.openingCredit, r.debit, r.credit, r.closingDebit, r.closingCredit]))}>
+              <Download size={14} /> CSV
+            </Button>
+          }
+        >
           <TableWrap>
             <thead>
               <tr>
@@ -106,7 +123,7 @@ export function AccountingView() {
               </tr>
             </thead>
             <tbody>
-              {tb.map((r) => (
+              {tbRows.map((r) => (
                 <tr key={r.account.code}>
                   <td className={`${td} font-mono`}>{r.account.code}</td>
                   <td className={td}>{r.account.name}</td>
@@ -127,6 +144,10 @@ export function AccountingView() {
       )}
       {tab === "journal" && <JournalList journal={journal} from={from} to={to} />}
       {tab === "ledger" && <AccountLedger journal={journal} from={from} to={to} />}
+      {tab === "jv" && <JournalVouchers from={from} to={to} />}
+      {tab === "vat" && <VatReport from={from} to={to} />}
+      {tab === "register" && <RegisterReport from={from} to={to} />}
+      {tab === "checks" && <ChecksReport from={from} to={to} />}
     </>
   );
 }
@@ -134,92 +155,109 @@ export function AccountingView() {
 function PLReport({ journal, from, to }: { journal: JournalEntry[]; from: string; to: string }) {
   const today = todayISO();
   const months = Array.from({ length: 6 }, (_, i) => addMonths(today, i - 5));
-  const cols = [{ key: "period", label: "Kỳ đã chọn", pl: profitAndLoss(journal, from, to) }, ...months.map((m) => ({ key: m, label: monthLabel(m), pl: profitAndLoss(journal, m, endOfMonth(m)) }))];
-  const rows: { label: string; key: keyof ReturnType<typeof profitAndLoss>; bold?: boolean; neg?: boolean; code?: string }[] = [
-    { label: "Doanh thu bán hàng", key: "revenue", code: "511" },
-    { label: "Giá vốn hàng bán", key: "cogs", neg: true, code: "632" },
-    { label: "Lợi nhuận gộp", key: "grossProfit", bold: true },
-    { label: "Chi phí bán hàng", key: "selling", neg: true, code: "641" },
-    { label: "Chi phí quản lý doanh nghiệp", key: "admin", neg: true, code: "642" },
-    { label: "Lợi nhuận thuần từ HĐKD", key: "operatingProfit", bold: true },
-    { label: "Thu nhập khác", key: "otherIncome", code: "711" },
-    { label: "Chi phí khác", key: "otherExpense", neg: true, code: "811" },
-    { label: "Lợi nhuận kế toán trước thuế", key: "netProfit", bold: true },
+  const cols = [
+    { key: "period", label: "Kỳ đã chọn", lines: incomeStatement(journal, from, to) },
+    ...months.map((m) => ({ key: m, label: monthLabel(m), lines: incomeStatement(journal, m, endOfMonth(m)) })),
   ];
-  return (
-    <Card
-      title="Báo cáo kết quả hoạt động kinh doanh"
-      actions={
-        <Button size="sm" onClick={() => downloadCsv("ket-qua-kinh-doanh.csv", ["Chỉ tiêu", ...cols.map((c) => c.label)], rows.map((r) => [r.label, ...cols.map((c) => Math.round(c.pl[r.key]))]))}>
-          <Download size={14} /> CSV
-        </Button>
-      }
-    >
-      <TableWrap>
-        <thead>
-          <tr>
-            <th className={th}>Chỉ tiêu</th>
-            {cols.map((c) => <th key={c.key} className={cx(thR, c.key === "period" && "bg-cream-050")}>{c.label}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.bold ? "bg-cream-050/50 font-semibold" : ""}>
-              <td className={td}>{r.label}{r.code && <span className="ml-1 text-xs text-ink-500">({r.code})</span>}</td>
-              {cols.map((c) => {
-                const v = c.pl[r.key];
-                return (
-                  <td key={c.key} className={cx(tdR, c.key === "period" && "bg-cream-050", r.bold && v < 0 && "text-flag-red")}>
-                    {r.neg && v ? `(${moneyShort(v)})` : moneyShort(v)}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </TableWrap>
-      <p className="border-t border-line px-4 py-2.5 text-xs text-ink-500">Chưa trích thuế TNDN. Số trong ngoặc là chi phí.</p>
-    </Card>
-  );
-}
-
-function BSSection({ title, rows, total }: { title: string; rows: { code: string; name: string; amount: number }[]; total: number }) {
+  const rows = cols[0].lines;
+  const kc = closingEntries(journal, from, to);
   return (
     <>
-      <tr className="bg-cream-050 font-semibold"><td className={td} colSpan={2}>{title}</td><td className={tdR}>{money(total)}</td></tr>
-      {rows.map((r) => (
-        <tr key={r.code}>
-          <td className={`${td} font-mono text-xs`}>{r.code}</td>
-          <td className={td}>{r.name}</td>
-          <td className={`${tdR} ${r.amount < 0 ? "text-flag-red" : ""}`}>{money(r.amount)}</td>
-        </tr>
-      ))}
+      <Card
+        title="Báo cáo kết quả hoạt động kinh doanh (mẫu B02-DNN)"
+        actions={
+          <Button size="sm" onClick={() => downloadCsv("ket-qua-kinh-doanh-B02-DNN.csv", ["Mã số", "Chỉ tiêu", ...cols.map((c) => c.label)], rows.map((r, i) => [r.code ?? "", r.label, ...cols.map((c) => Math.round(c.lines[i].amount))]))}>
+            <Download size={14} /> CSV
+          </Button>
+        }
+      >
+        <TableWrap>
+          <thead>
+            <tr>
+              <th className={th}>Mã</th>
+              <th className={th}>Chỉ tiêu</th>
+              {cols.map((c) => <th key={c.key} className={cx(thR, c.key === "period" && "bg-cream-050")}>{c.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className={r.bold ? "bg-cream-050/50 font-semibold" : ""}>
+                <td className={`${td} font-mono text-xs text-ink-500`}>{r.code}</td>
+                <td className={cx(td, r.level === 1 && "pl-8 text-ink-500")}>{r.label}</td>
+                {cols.map((c) => {
+                  const v = c.lines[i].amount;
+                  return <td key={c.key} className={cx(tdR, c.key === "period" && "bg-cream-050", r.bold && v < 0 && "text-flag-red", r.level === 1 && "text-ink-500")}>{moneyShort(v)}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+        <p className="border-t border-line px-4 py-2.5 text-xs text-ink-500">Chi phí thuế TNDN (mã 51) lấy từ TK 821, ghi bằng phiếu kế toán khi kế toán tính thuế.</p>
+      </Card>
+      <div className="h-4" />
+      <Card title={`Bút toán kết chuyển cuối kỳ ${dateVN(from)} – ${dateVN(to)}`}>
+        {kc.length ? (
+          <TableWrap>
+            <thead><tr><th className={th}>Diễn giải</th><th className={th}>Nợ</th><th className={th}>Có</th><th className={thR}>Số tiền</th></tr></thead>
+            <tbody>
+              {kc.map((e) => (
+                <tr key={e.id}>
+                  <td className={td}>{e.description}</td>
+                  <td className={`${td} font-mono`}>{e.lines.find((l) => l.debit)?.account}</td>
+                  <td className={`${td} font-mono`}>{e.lines.find((l) => l.credit)?.account}</td>
+                  <td className={tdR}>{money(e.lines[0].debit || e.lines[0].credit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        ) : (
+          <Empty>Không có doanh thu, chi phí trong kỳ.</Empty>
+        )}
+        <p className="border-t border-line px-4 py-2.5 text-xs text-ink-500">Hệ thống tính sẵn để đối chiếu; không ghi vào sổ, nên báo cáo theo tháng vẫn giữ chi tiết. Lợi nhuận chưa kết chuyển được cộng vào TK 421 trên báo cáo tình hình tài chính.</p>
+      </Card>
     </>
   );
 }
 
-function BSReport({ journal, at }: { journal: JournalEntry[]; at: string }) {
-  const bs = balanceSheet(journal, at);
-  const ok = Math.abs(bs.totalAssets - bs.totalLiabilities - bs.totalEquity) < 1;
+function StatementTable({ lines, totalLabel, total }: { lines: StatementLine[]; totalLabel: string; total: number }) {
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <Card title={`Tài sản tại ${dateVN(at)}`}>
-        <TableWrap>
-          <tbody>
-            <BSSection title="TỔNG TÀI SẢN" rows={bs.assets} total={bs.totalAssets} />
-          </tbody>
-        </TableWrap>
-      </Card>
-      <Card title={`Nguồn vốn tại ${dateVN(at)}`} actions={<span className={`text-sm ${ok ? "text-green-700" : "text-flag-red"}`}>{ok ? "✓ Tài sản = Nguồn vốn" : "⚠ Lệch"}</span>}>
-        <TableWrap>
-          <tbody>
-            <BSSection title="NỢ PHẢI TRẢ" rows={bs.liabilities} total={bs.totalLiabilities} />
-            <BSSection title="VỐN CHỦ SỞ HỮU" rows={bs.equity} total={bs.totalEquity} />
-            <tr className="font-semibold"><td className={td} colSpan={2}>TỔNG NGUỒN VỐN</td><td className={tdR}>{money(bs.totalLiabilities + bs.totalEquity)}</td></tr>
-          </tbody>
-        </TableWrap>
-      </Card>
-    </div>
+    // Not TableWrap: its 640px minimum is wider than a half-width card.
+    <table className="w-full border-collapse text-sm [&_tbody_tr]:border-t [&_tbody_tr]:border-line">
+      <tbody>
+        {lines.map((l, i) => (
+          <tr key={i} className={l.bold ? "bg-cream-050 font-semibold" : ""}>
+            <td className={cx(td, l.level === 1 && "pl-8")}>{l.label}</td>
+            <td className={cx(tdR, l.amount < 0 && "text-flag-red", l.level === 1 && !l.amount && "text-ink-300")}>{l.amount ? money(l.amount) : "—"}</td>
+          </tr>
+        ))}
+        <tr className="font-semibold"><td className={td}>{totalLabel}</td><td className={tdR}>{money(total)}</td></tr>
+      </tbody>
+    </table>
+  );
+}
+
+function BSReport({ journal, at }: { journal: JournalEntry[]; at: string }) {
+  const fp = financialPosition(journal, at);
+  const ok = Math.abs(fp.totalAssets - fp.totalSources) < 1;
+  const csv = () =>
+    downloadCsv(`tinh-hinh-tai-chinh_${at}.csv`, ["Phần", "Chỉ tiêu", "Số tiền"], [
+      ...fp.assets.map((l) => ["Tài sản", l.level ? `  ${l.label}` : l.label, Math.round(l.amount)]),
+      ["Tài sản", "TỔNG CỘNG TÀI SẢN", Math.round(fp.totalAssets)],
+      ...fp.sources.map((l) => ["Nguồn vốn", l.level ? `  ${l.label}` : l.label, Math.round(l.amount)]),
+      ["Nguồn vốn", "TỔNG CỘNG NGUỒN VỐN", Math.round(fp.totalSources)],
+    ]);
+  return (
+    <>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card title={`Tài sản tại ${dateVN(at)}`} actions={<Button size="sm" onClick={csv}><Download size={14} /> CSV</Button>}>
+          <StatementTable lines={fp.assets} totalLabel="TỔNG CỘNG TÀI SẢN" total={fp.totalAssets} />
+        </Card>
+        <Card title={`Nguồn vốn tại ${dateVN(at)}`} actions={<span className={`text-sm ${ok ? "text-green-700" : "text-flag-red"}`}>{ok ? "✓ Tài sản = Nguồn vốn" : "⚠ Lệch"}</span>}>
+          <StatementTable lines={fp.sources} totalLabel="TỔNG CỘNG NGUỒN VỐN" total={fp.totalSources} />
+        </Card>
+      </div>
+      <p className="mt-2 text-xs text-ink-500">Báo cáo tình hình tài chính theo nhóm chỉ tiêu của mẫu B01a-DNN (TT133). Kế toán trưởng gán vào mã số trên mẫu khi lập báo cáo nộp cơ quan thuế.</p>
+    </>
   );
 }
 
@@ -288,21 +326,21 @@ function AccountLedger({ journal, from, to }: { journal: JournalEntry[]; from: s
   const [account, setAccount] = useState("111");
   const { limit, more } = useLimit(100);
   const acc = CHART_OF_ACCOUNTS.find((a) => a.code === account)!;
-  const debitNormal = acc.type === "asset" || acc.type === "expense";
+  const debitSide = debitNormal(acc);
   let opening = 0;
   const rows: { e: JournalEntry; debit: number; credit: number; bal: number }[] = [];
   for (const e of journal) {
     if (e.date > to) continue;
     for (const l of e.lines) {
       if (l.account !== account) continue;
-      const delta = debitNormal ? l.debit - l.credit : l.credit - l.debit;
+      const delta = debitSide ? l.debit - l.credit : l.credit - l.debit;
       if (e.date < from) opening += delta;
       else rows.push({ e, debit: l.debit, credit: l.credit, bal: 0 });
     }
   }
   let running = opening;
   for (const r of rows) {
-    running += debitNormal ? r.debit - r.credit : r.credit - r.debit;
+    running += debitSide ? r.debit - r.credit : r.credit - r.debit;
     r.bal = running;
   }
   const td2 = rows.reduce((s, r) => s + r.debit, 0);

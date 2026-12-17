@@ -59,6 +59,7 @@ export function emptyData(openingDate: ISODate): ErpData {
     adjustments: [],
     cashAccounts: [],
     vouchers: [],
+    journalVouchers: [],
     lots: [],
     qcChecks: [],
     webProducts: [],
