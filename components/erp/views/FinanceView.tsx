@@ -5,26 +5,20 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRightLeft, Download, Minus, Plus } from "lucide-react";
 import { useData } from "@/lib/erp/store";
-import { addMonths, dateVN, daysBetween, money, moneyShort, monthLabel, todayISO } from "@/lib/erp/format";
+import { addMonths, dateVN, money, moneyShort, monthLabel, todayISO } from "@/lib/erp/format";
 import { CASH_KINDS, EXPENSE_LABELS, VOUCHER_CATEGORIES } from "@/lib/erp/labels";
-import { agingBucket, cashBalances, orderRows, purchaseRows, type AgingBucket, type OrderRow, type PurchaseRow } from "@/lib/erp/selectors";
+import { cashBalances } from "@/lib/erp/selectors";
 import { downloadCsv } from "@/lib/erp/csv";
-import type { CustomerType, VoucherCategory } from "@/lib/erp/types";
-import { AccountSelect, SettleModal } from "../forms";
+import type { VoucherCategory } from "@/lib/erp/types";
+import { AccountSelect } from "../forms";
+import { DebtsPanel } from "./DebtsView";
 import {
-  Badge, Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
+  Button, Card, Empty, Field, Modal, NumberInput, PageHeader, ShowMore, Stat, TableWrap, Tabs,
   act, inputClass, td, tdR, th, thR, useLimit,
 } from "../ui";
 
 type Tab = "cashbook" | "ar" | "ap" | "cashflow";
 
-const TERMS: Record<CustomerType, number> = { retail: 7, cafe: 15, wholesale: 30, agent: 30 };
-const BUCKETS: { id: AgingBucket; label: string }[] = [
-  { id: "current", label: "Trong hạn" },
-  { id: "1-30", label: "Quá hạn 1–30 ngày" },
-  { id: "31-60", label: "Quá hạn 31–60 ngày" },
-  { id: "60+", label: "Quá hạn > 60 ngày" },
-];
 
 export function FinanceView() {
   const data = useData();
@@ -64,8 +58,8 @@ export function FinanceView() {
         ]}
       />
       {tab === "cashbook" && <CashBook />}
-      {tab === "ar" && <Receivables />}
-      {tab === "ap" && <Payables />}
+      {tab === "ar" && <DebtsPanel kind="ar" />}
+      {tab === "ap" && <DebtsPanel kind="ap" />}
       {tab === "cashflow" && <CashFlow />}
       {voucher && <VoucherModal direction={voucher} onClose={() => setVoucher(null)} />}
       {transfer && <TransferModal onClose={() => setTransfer(false)} />}
@@ -163,105 +157,6 @@ function CashBook() {
         <Empty>Không có phiếu trong kỳ.</Empty>
       )}
     </Card>
-  );
-}
-
-function Receivables() {
-  const data = useData();
-  const today = todayISO();
-  const [pay, setPay] = useState<OrderRow | null>(null);
-  const rows = useMemo(() => orderRows(data).filter((r) => r.due > 0.5).sort((a, b) => (a.order.date < b.order.date ? -1 : 1)), [data]);
-  const withBucket = rows.map((r) => {
-    const terms = TERMS[r.customer?.type ?? "retail"];
-    return { r, terms, bucket: agingBucket(r.order.date, today, terms), overdue: daysBetween(r.order.date, today) - terms };
-  });
-  const sums = new Map<AgingBucket, number>();
-  for (const x of withBucket) sums.set(x.bucket, (sums.get(x.bucket) ?? 0) + x.r.due);
-  return (
-    <>
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {BUCKETS.map((b) => (
-          <Stat key={b.id} label={b.label} value={moneyShort(sums.get(b.id) ?? 0)} tone={b.id === "current" ? undefined : (sums.get(b.id) ?? 0) > 0 ? "bad" : undefined} sub={b.id === "current" ? "Hạn: lẻ 7 · quán 15 · sỉ/đại lý 30 ngày" : undefined} />
-        ))}
-      </div>
-      <Card>
-        {withBucket.length ? (
-          <TableWrap>
-            <thead>
-              <tr>
-                <th className={th}>Đơn</th>
-                <th className={th}>Ngày</th>
-                <th className={th}>Khách hàng</th>
-                <th className={th}>Tuổi nợ</th>
-                <th className={thR}>Tổng đơn</th>
-                <th className={thR}>Còn nợ</th>
-                <th className={th}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {withBucket.map(({ r, bucket, overdue }) => (
-                <tr key={r.order.id}>
-                  <td className={td}><Link href={`/admin/orders/${r.order.id}`} className="font-medium text-green-700 hover:underline">{r.order.code}</Link></td>
-                  <td className={td}>{dateVN(r.order.date)}</td>
-                  <td className={td}>{r.customer?.name}</td>
-                  <td className={td}>{bucket === "current" ? <Badge tone="neutral">Trong hạn</Badge> : <Badge tone="bad">Quá hạn {overdue} ngày</Badge>}</td>
-                  <td className={tdR}>{money(r.total)}</td>
-                  <td className={`${tdR} font-medium`}>{money(r.due)}</td>
-                  <td className={`${td} text-right`}><Button size="sm" variant="primary" onClick={() => setPay(r)}>Thu tiền</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </TableWrap>
-        ) : (
-          <Empty>Không có công nợ phải thu.</Empty>
-        )}
-      </Card>
-      {pay && <SettleModal open onClose={() => setPay(null)} kind="order" refId={pay.order.id} refCode={pay.order.code} party={pay.customer?.name ?? ""} due={pay.due} />}
-    </>
-  );
-}
-
-function Payables() {
-  const data = useData();
-  const [pay, setPay] = useState<PurchaseRow | null>(null);
-  const rows = useMemo(() => purchaseRows(data).filter((r) => r.purchase.status === "received" && r.due > 0.5), [data]);
-  const today = todayISO();
-  return (
-    <>
-      <Card>
-        {rows.length ? (
-          <TableWrap>
-            <thead>
-              <tr>
-                <th className={th}>Phiếu</th>
-                <th className={th}>Ngày nhập</th>
-                <th className={th}>Nhà cung cấp</th>
-                <th className={th}>Số ngày</th>
-                <th className={thR}>Tổng</th>
-                <th className={thR}>Còn nợ</th>
-                <th className={th}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.purchase.id}>
-                  <td className={td}>{r.purchase.code}</td>
-                  <td className={td}>{dateVN(r.purchase.receivedDate)}</td>
-                  <td className={td}>{r.supplierName}</td>
-                  <td className={td}>{daysBetween(r.purchase.receivedDate ?? r.purchase.date, today)} ngày</td>
-                  <td className={tdR}>{money(r.total)}</td>
-                  <td className={`${tdR} font-medium`}>{money(r.due)}</td>
-                  <td className={`${td} text-right`}><Button size="sm" variant="primary" onClick={() => setPay(r)}>Thanh toán</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </TableWrap>
-        ) : (
-          <Empty>Không có công nợ phải trả.</Empty>
-        )}
-      </Card>
-      {pay && <SettleModal open onClose={() => setPay(null)} kind="purchase" refId={pay.purchase.id} refCode={pay.purchase.code} party={pay.supplierName} due={pay.due} />}
-    </>
   );
 }
 

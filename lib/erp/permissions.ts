@@ -5,7 +5,8 @@
  */
 import type { Command } from "./commands";
 import type { ErpData } from "./types";
-import { personKey } from "./ops";
+import { orderTotals, personKey } from "./ops";
+import { creditDenial } from "./debts";
 
 export type Role = "admin" | "accountant" | "sales" | "production";
 
@@ -89,6 +90,7 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   recordQc: ["admin", "production"],
   createAdjustment: ["admin", "production"],
   createVoucher: ["admin", "accountant", "sales"],
+  settleParty: ["admin", "accountant"],
   createTransfer: ["admin", "accountant"],
   voidVoucher: ["admin", "accountant"],
   setPeriodLock: ["admin", "accountant"],
@@ -109,6 +111,8 @@ const COMMANDS: Record<Exclude<Command["type"], "placeWebOrder">, Role[]> = {
   import: ["admin"],
 };
 
+const isPostedStatus = (s: string) => s === "confirmed" || s === "shipping" || s === "completed";
+
 const DENIED = "Bạn không có quyền thực hiện thao tác này.";
 
 /**
@@ -122,10 +126,19 @@ export function commandDenial(role: Role, cmd: Command, data?: ErpData): string 
   if (role === "admin") return null;
 
   switch (cmd.type) {
-    case "setOrderStatus":
+    case "setOrderStatus": {
       // The warehouse ships orders; it does not confirm or cancel them.
       if (role === "production" && cmd.status !== "shipping" && cmd.status !== "completed")
         return "Kho chỉ cập nhật được trạng thái Đang giao / Hoàn thành.";
+      // Over the customer's credit limit only the admin may confirm.
+      const order = data?.orders.find((o) => o.id === cmd.id);
+      if (data && order && isPostedStatus(cmd.status) && !isPostedStatus(order.status))
+        return creditDenial(data, order.customerId, orderTotals(order).total);
+      return null;
+    }
+    case "createOrder":
+      if (data && isPostedStatus(cmd.input.status))
+        return creditDenial(data, cmd.input.customerId, orderTotals(cmd.input).total - (cmd.payAccountId ? orderTotals(cmd.input).total : 0));
       return null;
     case "createVoucher":
       // Sales collect payment for orders; every other voucher is the accountant's.

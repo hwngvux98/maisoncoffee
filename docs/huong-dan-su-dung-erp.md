@@ -65,7 +65,9 @@ Mọi thao tác được ghi vào **Nhật ký thao tác** kèm đúng tên tài
 
 ### 1.5 Khách hàng & công nợ
 - **Khách hàng → chọn khách**: lịch sử mua, giá trị đơn trung bình, công nợ còn lại.
-- Hạn thanh toán mặc định: lẻ 7 ngày · quán 15 ngày · sỉ/đại lý 30 ngày. Xem nợ quá hạn ở **Tài chính → Phải thu khách hàng** và nhắc khách.
+- Hạn thanh toán mặc định: lẻ 7 ngày · quán 15 ngày · sỉ/đại lý 30 ngày. Khách có điều khoản riêng (VD đại lý 45 ngày): sửa khách → **Hạn thanh toán (ngày)**.
+- **Hạn mức công nợ**: khách đang nợ cộng đơn mới vượt hạn mức thì Sale không xác nhận được đơn; thu bớt nợ trước hoặc nhờ Quản trị xác nhận.
+- Xem nợ quá hạn ở **Tài chính → Phải thu khách hàng**; nút nhắc nợ (biểu tượng chép) tạo sẵn tin nhắn gửi Zalo/email.
 
 ### 1.6 Sản phẩm trên website (menu **Website**)
 Trang **Cửa hàng** (`/shop`) lấy nội dung trực tiếp từ đây; bấm **Lưu** là website cập nhật ngay, không cần lập trình viên.
@@ -101,8 +103,10 @@ Hệ thống tự chặn: sửa mặt hàng/giá bán, phiếu chi, hủy phiế
 4. Đối chiếu số dư **Sổ quỹ** với sao kê ngân hàng/quỹ tiền mặt thực tế.
 
 ### 2.2 Hằng tuần
-- **Tài chính → Phải thu khách hàng** (tuổi nợ: trong hạn / 1–30 / 31–60 / >60 ngày) → gửi danh sách quá hạn cho Sale.
-- **Phải trả nhà cung cấp** → lên lịch thanh toán.
+- **Tài chính → Phải thu khách hàng**: tuổi nợ tính theo **ngày đến hạn** của từng khách (trong hạn / quá hạn 1–30 / 31–60 / >60 ngày), mỗi dòng là một khách, bấm vào để xem từng đơn. Gửi danh sách quá hạn cho Sale; nút nhắc nợ tạo tin nhắn sẵn.
+- Khách chuyển một khoản trả nhiều đơn: bấm **Thu tiền** ở dòng khách, nhập số tiền; ERP tự chia vào đơn đến hạn sớm nhất trước, mỗi đơn một phiếu thu.
+- **Phải trả nhà cung cấp**: xem ô **Đến hạn trong 7 ngày** để lên lịch chi; **Trả tiền** gộp cũng chia theo phiếu nhập đến hạn sớm nhất.
+- **Đối chiếu**: mở sổ chi tiết công nợ của một khách/NCC theo kỳ, in hoặc lưu PDF thành **biên bản đối chiếu công nợ** để hai bên ký (nên làm cuối quý và cuối năm với khách sỉ, đại lý, NCC lớn).
 - Đối soát tiền Shopee/TikTok chuyển về với các đơn kênh tương ứng (hiện làm thủ công).
 
 ### 2.3 Cuối tháng

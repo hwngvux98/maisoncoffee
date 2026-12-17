@@ -295,14 +295,27 @@ export function upsertItem(data: ErpData, input: Item): ErpData {
   };
 }
 
+function clearUnset<T extends object>(record: T, input: object, keys: (keyof T)[]): T {
+  const out = { ...record };
+  for (const k of keys) if (!(k in input) || (input as Record<string, unknown>)[k as string] == null) delete out[k];
+  return out;
+}
+
+function checkTerms(days: number | undefined) {
+  if (days !== undefined && !(Number.isInteger(days) && days >= 0 && days <= 365)) fail("Hạn thanh toán phải là số ngày từ 0 đến 365.");
+}
+
 export function upsertCustomer(
   data: ErpData,
   input: Omit<Customer, "code" | "id" | "createdAt"> & Partial<Pick<Customer, "id" | "code" | "createdAt">>,
   today: ISODate
 ): [ErpData, Customer] {
   if (!input.name.trim()) fail("Tên khách hàng không được để trống.");
+  checkTerms(input.paymentTerms);
+  if (input.creditLimit !== undefined && !(Number.isFinite(input.creditLimit) && input.creditLimit >= 0)) fail("Hạn mức công nợ không hợp lệ.");
   if (input.id && data.customers.some((c) => c.id === input.id)) {
-    const updated = { ...(data.customers.find((c) => c.id === input.id) as Customer), ...input } as Customer;
+    // The form sends the whole record: a term or limit left out was cleared.
+    const updated = clearUnset({ ...(data.customers.find((c) => c.id === input.id) as Customer), ...input } as Customer, input, ["paymentTerms", "creditLimit"]);
     return [
       { ...data, customers: data.customers.map((c) => (c.id === input.id ? updated : c)) },
       updated,
@@ -324,11 +337,12 @@ export function upsertSupplier(
 ): [ErpData, Supplier] {
   if (!input.name.trim()) fail("Tên nhà cung cấp không được để trống.");
   if (input.kind && input.kind !== "company" && input.kind !== "farmer") fail("Loại nhà cung cấp không hợp lệ.");
+  checkTerms(input.paymentTerms);
   if (input.id && data.suppliers.some((s) => s.id === input.id)) {
     const current = data.suppliers.find((s) => s.id === input.id) as Supplier;
     if (input.kind && input.kind !== (current.kind ?? "company") && data.purchases.some((p) => p.supplierId === input.id && p.status !== "cancelled"))
       fail("Nhà cung cấp đã có phiếu mua, không đổi được loại (doanh nghiệp / nông hộ).");
-    const updated = { ...current, ...input } as Supplier;
+    const updated = clearUnset({ ...current, ...input } as Supplier, input, ["paymentTerms"]);
     return [
       { ...data, suppliers: data.suppliers.map((s) => (s.id === input.id ? updated : s)) },
       updated,

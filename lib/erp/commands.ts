@@ -47,6 +47,7 @@ import {
   type WebOrderInput,
 } from "./ops";
 import { blankData, seedData } from "./seed";
+import { settleParty, type SettleInput } from "./debts";
 import { defaultWebProducts, deleteWebProduct, reorderWebProducts, setSiteImages, upsertWebProduct } from "./web";
 import { slotById, type SiteImage } from "@/lib/site-images";
 import { ORDER_STATUS } from "./labels";
@@ -89,6 +90,8 @@ export type Command =
   | { type: "recordQc"; input: { date: ISODate; lotId: string; inspector: string; metrics: QcMetrics; result: QcCheck["result"]; note: string } }
   | { type: "createAdjustment"; input: { date: ISODate; itemId: string; qty: number; reason: string; lotId?: string } }
   | { type: "createVoucher"; input: VoucherInput }
+  /** One payment spread over a customer's (ar) or supplier's (ap) open documents, oldest due first. */
+  | { type: "settleParty"; input: SettleInput }
   | { type: "createTransfer"; input: { date: ISODate; fromId: string; toId: string; amount: number; note: string } }
   | { type: "voidVoucher"; id: string; date: ISODate; reason: string }
   | { type: "setPeriodLock"; date: ISODate | null; today: ISODate }
@@ -121,7 +124,7 @@ export const COMMAND_TYPES = new Set<Command["type"]>([
   "createOrder", "updateOrder", "setOrderStatus", "deleteOrder",
   "createPurchase", "receivePurchase", "cancelPurchase",
   "createProduction", "createRoast", "recordQc", "createAdjustment",
-  "createVoucher", "createTransfer", "voidVoucher", "setPeriodLock",
+  "createVoucher", "settleParty", "createTransfer", "voidVoucher", "setPeriodLock",
   "createJournal", "approveJournal", "deleteJournal", "voidJournal",
   "createClaim", "approveClaim", "rejectClaim", "deleteClaim", "voidClaim",
   "upsertWebProduct", "deleteWebProduct", "reorderWebProducts", "setSiteImages",
@@ -310,6 +313,15 @@ export function applyCommand(data: ErpData, cmd: Command): CommandResult {
         data: voidExpenseClaim(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd)),
         summary: `Hủy đề nghị thanh toán ${code(data.expenseClaims ?? [], cmd.id)} · ${String(cmd.reason).trim()}`,
       };
+    case "settleParty": {
+      const [next, vs] = settleParty(data, cmd.input);
+      const total = vs.reduce((s, v) => s + v.amount, 0);
+      return {
+        data: next,
+        createdId: vs[0]?.id,
+        summary: `${cmd.input.kind === "ar" ? "Thu" : "Trả"} gộp ${total.toLocaleString("vi-VN")}đ · ${vs.map((v) => v.code).join(", ")}`,
+      };
+    }
     case "voidJournal": {
       const [next, r] = voidJournalVoucher(data, { id: cmd.id, date: cmd.date, reason: cmd.reason }, ...signer(cmd));
       return { data: next, createdId: r.id, summary: `Hủy phiếu kế toán ${code(data.journalVouchers ?? [], cmd.id)} bằng phiếu đảo ${r.code} · ${String(cmd.reason).trim()}` };

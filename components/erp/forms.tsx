@@ -5,12 +5,15 @@ import { useData, useErp } from "@/lib/erp/store";
 import { CASH_KINDS, CUSTOMER_TYPES } from "@/lib/erp/labels";
 import { money, todayISO } from "@/lib/erp/format";
 import { cashBalances } from "@/lib/erp/selectors";
+import { DEFAULT_CUSTOMER_TERMS } from "@/lib/erp/debts";
 import type { Customer, CustomerType, Supplier, SupplierKind } from "@/lib/erp/types";
 import { Button, Field, Modal, NumberInput, act, inputClass } from "./ui";
 
 /* ------------------------------------------------------------ Customer */
 
-const emptyCustomer = { name: "", type: "retail" as CustomerType, phone: "", email: "", address: "", taxCode: "", note: "" };
+const emptyCustomer: Omit<Customer, "id" | "code" | "createdAt"> & Partial<Pick<Customer, "id" | "code" | "createdAt">> = {
+  name: "", type: "retail", phone: "", email: "", address: "", taxCode: "", note: "",
+};
 
 export function CustomerModal({
   open,
@@ -77,6 +80,12 @@ export function CustomerModal({
         </Field>
         <Field label="Địa chỉ" className="sm:col-span-2">
           {(id) => <input id={id} className={inputClass} value={form.address} onChange={(e) => set("address", e.target.value)} />}
+        </Field>
+        <Field label="Hạn thanh toán (ngày)" hint={`Để trống = mặc định theo phân loại (${DEFAULT_CUSTOMER_TERMS[form.type]} ngày).`}>
+          {(id) => <OptionalNumber id={id} value={form.paymentTerms} onChange={(v) => set("paymentTerms", v)} placeholder={String(DEFAULT_CUSTOMER_TERMS[form.type])} />}
+        </Field>
+        <Field label="Hạn mức công nợ (đ)" hint="Để trống = không giới hạn. Vượt hạn mức thì chỉ Quản trị xác nhận được đơn.">
+          {(id) => <OptionalNumber id={id} value={form.creditLimit || undefined} onChange={(v) => set("creditLimit", v)} placeholder="Không giới hạn" />}
         </Field>
         <Field label="Ghi chú (điều khoản công nợ, lịch giao…)" className="sm:col-span-2">
           {(id) => <textarea id={id} rows={2} className={`${inputClass} h-auto py-2`} value={form.note} onChange={(e) => set("note", e.target.value)} />}
@@ -149,6 +158,9 @@ export function SupplierModal({ open, onClose, supplier }: { open: boolean; onCl
         <Field label={farmer ? "Địa chỉ (thôn, bản, xã)" : "Địa chỉ"}>
           {(id) => <input id={id} className={inputClass} value={form.address} onChange={(e) => set("address", e.target.value)} />}
         </Field>
+        <Field label="Hạn thanh toán (ngày sau khi nhận hàng)" hint={`Để trống = mặc định (${farmer ? "0 ngày: trả ngay khi nhận" : "30 ngày"}).`}>
+          {(id) => <OptionalNumber id={id} value={form.paymentTerms} onChange={(v) => set("paymentTerms", v)} placeholder={farmer ? "0" : "30"} />}
+        </Field>
         <Field label="Tài khoản ngân hàng" hint="Ngân hàng · số tài khoản · chủ tài khoản (nếu người nhận khác chủ hộ, cần giấy ủy quyền).">
           {(id) => <input id={id} className={inputClass} value={form.bankAccount ?? ""} onChange={(e) => set("bankAccount", e.target.value)} />}
         </Field>
@@ -157,6 +169,23 @@ export function SupplierModal({ open, onClose, supplier }: { open: boolean; onCl
         </Field>
       </div>
     </Modal>
+  );
+}
+
+/** A whole-number input where empty means "not set" (undefined). */
+function OptionalNumber({ id, value, onChange, placeholder }: { id?: string; value: number | undefined; onChange: (v: number | undefined) => void; placeholder?: string }) {
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      min={0}
+      step={1}
+      className={`${inputClass} tabular-nums`}
+      value={value ?? ""}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value === "" ? undefined : Math.max(0, Math.round(Number(e.target.value) || 0)))}
+    />
   );
 }
 

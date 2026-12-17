@@ -1,5 +1,5 @@
 import { isPosted, orderTotals, purchaseTotal } from "./ops";
-import { addMonths, daysBetween, endOfMonth } from "./format";
+import { addMonths, endOfMonth } from "./format";
 import type { Customer, ErpData, ISODate, Item, Order, Purchase, SalesChannel } from "./types";
 
 export function stockMap(data: ErpData): Map<string, number> {
@@ -24,6 +24,10 @@ function paidByRef(data: ErpData, refType: "order" | "purchase") {
     const sign = (refType === "order") === (v.direction === "in") ? 1 : -1;
     m.set(v.refId, (m.get(v.refId) ?? 0) + sign * v.amount);
   }
+  // Purchases paid by staff from their own pocket (approved đề nghị thanh toán).
+  if (refType === "purchase")
+    for (const c of data.expenseClaims ?? [])
+      if (c.purchaseId && c.status === "approved" && !c.voidedAt) m.set(c.purchaseId, (m.get(c.purchaseId) ?? 0) + (c.purchaseAmount ?? 0));
   return m;
 }
 
@@ -166,15 +170,6 @@ export function salesByItem(data: ErpData, from: ISODate, to: ISODate) {
 
 export function lowStock(data: ErpData, stock: Map<string, number>): Item[] {
   return data.items.filter((i) => i.active && (stock.get(i.id) ?? 0) <= i.reorderPoint);
-}
-
-export type AgingBucket = "current" | "1-30" | "31-60" | "60+";
-export function agingBucket(date: ISODate, today: ISODate, termsDays: number): AgingBucket {
-  const overdue = daysBetween(date, today) - termsDays;
-  if (overdue <= 0) return "current";
-  if (overdue <= 30) return "1-30";
-  if (overdue <= 60) return "31-60";
-  return "60+";
 }
 
 export function monthRange(month: ISODate): [ISODate, ISODate] {
