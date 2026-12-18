@@ -6,7 +6,7 @@ import { getDictionary } from "@/lib/i18n";
 export const metadata: Metadata = {
   title: "Maison Coffee — 产自越南山罗省的精品阿拉比卡咖啡",
   description:
-    "Maison Coffee 在越南山罗省梅山种植并烘焙100%高地阿拉比卡咖啡——蜜处理加工,中浅烘焙,直接来自越南农户伙伴。整豆与挂耳咖啡,全球配送。",
+    "Maison Coffee 在越南西北山罗省梅山产地烘焙100%阿拉比卡咖啡——与海拔800–1,100米的泰族、苗族和京族农户直接合作。整豆与挂耳咖啡,全球配送。",
   alternates: {
     canonical: "/zh",
     languages: {
