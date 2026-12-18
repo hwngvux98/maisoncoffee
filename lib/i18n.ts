@@ -223,9 +223,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     hero: {
       eyebrow: "From Mai Son · Son La · Vietnam",
-      heading: "VIETNAM ARABICA Coffee grown in the clouds",
+      heading: "Specialty Arabica from Northwest Vietnam",
       subhead:
-        "Specialty Arabica roasted at origin in Vietnam's northwest region — honey-processed by the ethnic farmers who nurturing the coffee tree.",
+        "Grown with dedication, roasted at origin. We partner directly with Thái, H'Mông and Kinh farming families in Mai Sơn, Sơn La, 800–1,100 m above sea level, and roast every batch just kilometers from their farms.",
       ctaShop: "Shop the collection",
       ctaStory: "Our story",
       slideAlts: [
@@ -250,18 +250,18 @@ export const dictionaries: Record<Locale, Dictionary> = {
       slideLabel: "Go to slide",
     },
     stats: [
-      { value: "800m+", label: "Growing altitude" },
+      { value: "800–1,100m", label: "Growing altitude" },
       { value: "100%", label: "Highland Arabica" },
-      { value: "Honey", label: "Processed at origin" },
-      { value: "Direct", label: "From farmer partners" },
+      { value: "At origin", label: "Roasted in Mai Sơn" },
+      { value: "Direct", label: "Partnership with farmers" },
     ],
     story: {
       eyebrow: "Our Origin",
       heading: "Grown in the highlands of Sơn La",
       paragraphs: [
-        "Maison Coffee was founded in Mai Sơn, Sơn La — the highland region with the largest Arabica-growing area in Vietnam.",
-        "We built our roastery at origin, above 800 meters, and work directly with the Thái, H'Mông and Kinh families who tend these hillsides.",
-        "Every lot is honey-processed on raised beds in the highland sun, then roasted medium-light nearby — close enough to taste what changes when a bag travels only kilometers, not oceans, before it reaches your cup.",
+        "Maison Coffee was founded in Mai Sơn, Sơn La, in the highlands of northwest Vietnam — the region with the largest Arabica-growing area in the country.",
+        "We don't buy through middlemen. We partner directly with the Thái, H'Mông and Kinh families who farm these hillsides at 800–1,100 meters, working with them season by season on ripe-cherry picking and careful processing, so every lot can be traced back to the farm it came from.",
+        "Then we roast at origin, just kilometers away: honey-processed Specialty from Aratay farm, roasted medium-light, and washed Premium from Bích Thảo, roasted medium-dark. Our goal is simple — to put Sơn La Arabica on the world's specialty coffee map.",
       ],
       cta: "Partner with us",
       imageAlt:
@@ -284,7 +284,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         {
           number: "03",
           title: "Small-batch roast",
-          body: "Using PROBAT UG22 drum roaster with delicate profile to protecting origin character and maintain consistency — medium to light roast level to appreciate the farm behind the coffee tree.",
+          body: "Roasted on our PROBAT UG22 drum roaster with gentle profiles that protect origin character and keep every batch consistent, so you can taste the farm behind the cup.",
         },
         {
           number: "04",
@@ -317,7 +317,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     footer: {
       description:
-        "Specialty Arabica roasted at origin in the highlands of Sơn La, Vietnam.",
+        "Grown with dedication, roasted at origin. Specialty Arabica from the highlands of Sơn La, northwest Vietnam.",
       shopHeading: "Shop",
       companyHeading: "Company",
       contactHeading: "Contact",
@@ -469,9 +469,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     hero: {
       eyebrow: "Từ Mai Sơn · Sơn La · Việt Nam",
-      heading: "Cà phê trồng trong mây",
+      heading: "Arabica đặc sản từ Tây Bắc Việt Nam",
       subhead:
-        "Cà phê Arabica đặc sản rang tại vùng nguyên liệu tây bắc Việt Nam — được sơ chế honey/wash bởi chính những người nông dân nuôi dưỡng cây cà phê.",
+        "Trồng bằng tâm huyết, rang tại vùng trồng. Chúng tôi hợp tác trực tiếp với các hộ nông dân Thái, H'Mông và Kinh ở Mai Sơn, Sơn La, độ cao 800–1.100 m, và rang từng mẻ chỉ cách nông trại vài chục cây số.",
       ctaShop: "Xem bộ sưu tập",
       ctaStory: "Câu chuyện của chúng tôi",
       slideAlts: [
@@ -496,18 +496,18 @@ export const dictionaries: Record<Locale, Dictionary> = {
       slideLabel: "Đến ảnh",
     },
     stats: [
-      { value: "1.400m+", label: "Độ cao canh tác" },
+      { value: "800–1.100m", label: "Độ cao canh tác" },
       { value: "100%", label: "Arabica vùng cao" },
-      { value: "Honey", label: "Chế biến tại nông trại" },
-      { value: "Trực tiếp", label: "Từ nông dân đối tác" },
+      { value: "Tại vùng trồng", label: "Rang ở Mai Sơn" },
+      { value: "Trực tiếp", label: "Hợp tác cùng nông dân" },
     ],
     story: {
       eyebrow: "Nguồn gốc",
       heading: "Trồng trên vùng cao Sơn La",
       paragraphs: [
-        "Maison Coffee được thành lập tại Mai Sơn, Sơn La — vùng cao có diện tích trồng Arabica lớn nhất Việt Nam.",
-        "Chúng tôi xây xưởng rang ngay tại vùng nguyên liệu, trên độ cao 1.400 mét, và làm việc trực tiếp với các hộ nông dân Thái, H'Mông và Kinh gắn bó với những triền đồi này.",
-        "Mỗi mẻ cà phê được chế biến honey trên giàn phơi dưới nắng vùng cao, rồi rang medium-light ngay gần đó — đủ gần để cảm nhận sự khác biệt khi cà phê chỉ di chuyển vài chục cây số, chứ không phải vượt đại dương, trước khi đến tay bạn.",
+        "Maison Coffee được thành lập tại Mai Sơn, Sơn La, vùng cao Tây Bắc Việt Nam — nơi có diện tích trồng Arabica lớn nhất cả nước.",
+        "Chúng tôi không mua qua trung gian. Chúng tôi hợp tác trực tiếp với các hộ nông dân Thái, H'Mông và Kinh canh tác trên những triền đồi ở độ cao 800–1.100 mét, cùng họ chăm chút từng vụ từ khâu hái quả chín đến sơ chế, để mỗi lô cà phê đều truy xuất được tới nông trại.",
+        "Rồi chúng tôi rang ngay tại vùng trồng, chỉ cách vài chục cây số: dòng Specialty chế biến honey từ nông trại Aratay, rang medium-light, và dòng Premium chế biến ướt từ Bích Thảo, rang medium-dark. Mục tiêu của chúng tôi rất rõ: đưa Arabica Sơn La lên bản đồ cà phê specialty thế giới.",
       ],
       cta: "Hợp tác cùng chúng tôi",
       imageAlt:
@@ -530,7 +530,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         {
           number: "03",
           title: "Rang mẻ nhỏ",
-          body: "Rang medium-light để giữ trọn hương vị bản địa — không bao giờ rang đậm đến mức che mất dấu ấn của vùng đất.",
+          body: "Rang trên máy PROBAT UG22 với profile nhẹ nhàng, giữ trọn hương vị vùng trồng và đồng đều giữa các mẻ, để bạn nếm được nông trại phía sau tách cà phê.",
         },
         {
           number: "04",
@@ -567,7 +567,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     footer: {
       description:
-        "Cà phê Arabica đặc sản, rang tại vùng cao Sơn La, Việt Nam.",
+        "Trồng bằng tâm huyết, rang tại vùng trồng. Cà phê Arabica đặc sản từ vùng cao Sơn La, Tây Bắc Việt Nam.",
       shopHeading: "Cửa hàng",
       companyHeading: "Công ty",
       contactHeading: "Liên hệ",
@@ -690,7 +690,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       {
         question: "Cà phê Maison được trồng ở đâu?",
         answer:
-          "Tại Mai Sơn, Sơn La — vùng cao có diện tích trồng Arabica lớn nhất Việt Nam, trên độ cao 1.400 mét, bởi các hộ nông dân đối tác người Thái, H'Mông và Kinh.",
+          "Tại Mai Sơn, Sơn La — vùng cao Tây Bắc có diện tích trồng Arabica lớn nhất Việt Nam, ở độ cao 800–1.100 mét, bởi các hộ nông dân đối tác người Thái, H'Mông và Kinh mà Maison hợp tác trực tiếp.",
       },
       {
         question: "Cà phê được chế biến như thế nào?",
@@ -719,9 +719,9 @@ export const dictionaries: Record<Locale, Dictionary> = {
     },
     hero: {
       eyebrow: "来自 梅山 · 山罗省 · 越南",
-      heading: "云端生长的越南阿拉比卡咖啡",
+      heading: "来自越南西北的精品阿拉比卡",
       subhead:
-        "产自越南西北产区的精品阿拉比卡咖啡,由悉心照料咖啡树的少数民族农户以蜜处理法加工,并在产地现场烘焙。",
+        "用心种植,产地烘焙。我们与越南山罗省梅山的泰族、苗族和京族农户家庭直接合作,种植海拔800–1,100米,每一批咖啡都在距离农场仅几十公里的地方烘焙。",
       ctaShop: "选购咖啡",
       ctaStory: "品牌故事",
       slideAlts: [
@@ -746,18 +746,18 @@ export const dictionaries: Record<Locale, Dictionary> = {
       slideLabel: "跳转到幻灯片",
     },
     stats: [
-      { value: "800米+", label: "种植海拔" },
+      { value: "800–1,100米", label: "种植海拔" },
       { value: "100%", label: "高地阿拉比卡" },
-      { value: "蜜处理", label: "产地加工" },
-      { value: "直采", label: "来自农户伙伴" },
+      { value: "产地", label: "梅山现场烘焙" },
+      { value: "直接合作", label: "与农户携手" },
     ],
     story: {
       eyebrow: "产地故事",
       heading: "生长于山罗省高地",
       paragraphs: [
-        "Maison Coffee 创立于越南山罗省梅山——越南阿拉比卡咖啡种植面积最大的高地产区。",
-        "我们在海拔800米以上的产地建立了自己的烘焙工坊,与悉心照料这些山坡的泰族、苗族和京族家庭直接合作。",
-        "每一批咖啡都在高地阳光下的晒架上进行蜜处理,随后就近以中浅烘焙完成——近到足以品尝出咖啡只需跨越几十公里、而非远渡重洋抵达您杯中时的那份不同。",
+        "Maison Coffee 创立于越南西北高地的山罗省梅山——越南阿拉比卡咖啡种植面积最大的产区。",
+        "我们不经过中间商,而是与在海拔800–1,100米山坡上耕作的泰族、苗族和京族农户家庭直接合作,每一季都与他们一起把好采摘成熟果实与精细处理的每一步,让每一批咖啡都能追溯到具体农场。",
+        "随后我们在仅几十公里外的产地完成烘焙:来自 Aratay 农场的蜜处理精品系列,中浅烘焙;来自 Bích Thảo 的水洗优选系列,中深烘焙。我们的目标很简单——让山罗阿拉比卡登上世界精品咖啡地图。",
       ],
       cta: "与我们合作",
       imageAlt: "咖啡农户在越南山罗省梅山的阶梯状山坡上照料阿拉比卡咖啡果",
@@ -779,7 +779,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
         {
           number: "03",
           title: "小批量烘焙",
-          body: "使用 PROBAT UG22 滚筒烘焙机,以细致的烘焙曲线保护产地风味并保持一致性——中浅烘焙,呈现咖啡树背后的那片土地。",
+          body: "使用 PROBAT UG22 滚筒烘焙机,以细致的烘焙曲线保护产地风味并保持每一批的一致性,让您品尝到杯中咖啡背后的那片农场。",
         },
         {
           number: "04",
@@ -811,7 +811,7 @@ export const dictionaries: Record<Locale, Dictionary> = {
       error: `发送请求时出现问题,请重试,或直接发邮件至 ${CONTACT_EMAIL}。`,
     },
     footer: {
-      description: "产自越南山罗省高地、产地现场烘焙的精品阿拉比卡咖啡。",
+      description: "用心种植,产地烘焙。来自越南西北山罗省高地的精品阿拉比卡咖啡。",
       shopHeading: "商店",
       companyHeading: "公司",
       contactHeading: "联系方式",

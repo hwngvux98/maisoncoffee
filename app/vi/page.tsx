@@ -6,7 +6,7 @@ import { getDictionary } from "@/lib/i18n";
 export const metadata: Metadata = {
   title: "Maison Coffee — Cà Phê Arabica Đặc Sản Rang Tại Sơn La, Việt Nam",
   description:
-    "Maison Coffee trồng và rang 100% cà phê Arabica vùng cao tại Mai Sơn, Sơn La — chế biến honey, rang medium-light, trực tiếp từ nông dân đối tác Việt Nam. Nguyên hạt và túi lọc drip, giao hàng toàn cầu.",
+    "Maison Coffee rang 100% cà phê Arabica ngay tại vùng trồng Mai Sơn, Sơn La, Tây Bắc Việt Nam — hợp tác trực tiếp với các hộ nông dân Thái, H'Mông và Kinh ở độ cao 800–1.100 m. Nguyên hạt và túi lọc drip, giao hàng toàn cầu.",
   alternates: {
     canonical: "/vi",
     languages: {
