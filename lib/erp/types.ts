@@ -125,6 +125,10 @@ export interface Customer {
   taxCode: string;
   note: string;
   createdAt: ISODate;
+  /** Days from the order date until payment is due. Missing: the default for the customer type. */
+  paymentTerms?: number;
+  /** Most the customer may owe at once (0 or missing: no limit). */
+  creditLimit?: number;
 }
 
 export type SalesChannel = "website" | "store" | "shopee" | "tiktok" | "b2b";
@@ -182,6 +186,8 @@ export interface Supplier {
   idNumber?: string;
   /** Bank and account number payments go to. */
   bankAccount?: string;
+  /** Days from receipt until payment is due. Missing: 0 for farmers, 30 for companies. */
+  paymentTerms?: number;
 }
 
 export type PurchaseStatus = "ordered" | "received" | "cancelled";
