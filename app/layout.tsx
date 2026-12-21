@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     template: `%s — ${SITE_NAME}`,
   },
   description:
-    "Maison Coffee grows and roasts 100% highland Arabica in Mai Sơn, Sơn La — honey-processed, medium-light roast, direct from Vietnamese farmer partners. Whole bean and drip bags, shipped worldwide.",
+    "Maison Coffee roasts 100% Arabica at origin in Mai Sơn, Sơn La, northwest Vietnam — sourced directly from Thái, H'Mông and Kinh farming families at 800–1,100 m. Whole bean and drip bags, shipped worldwide.",
   keywords: [
     "Vietnamese specialty coffee",
     "Sơn La Arabica",
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     title:
       "Maison Coffee — Specialty Arabica Roasted at Origin in Sơn La, Vietnam",
     description:
-      "100% highland Arabica grown at 800+ in Mai Sơn, Sơn La. Honey-processed, medium-light roast, direct from Vietnamese farmer partners.",
+      "100% Arabica from Vietnam's northwest highlands, 800–1,100 m. Grown with dedication, roasted at origin, in direct partnership with farmers.",
     images: [
       {
         url: "/opengraph-image",
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
     title:
       "Maison Coffee — Specialty Arabica Roasted at Origin in Sơn La, Vietnam",
     description:
-      "100% highland Arabica grown at 800+ in Mai Sơn, Sơn La. Honey-processed, medium-light roast, direct from Vietnamese farmer partners.",
+      "100% Arabica from Vietnam's northwest highlands, 800–1,100 m. Grown with dedication, roasted at origin, in direct partnership with farmers.",
     images: ["/opengraph-image"],
   },
   robots: {

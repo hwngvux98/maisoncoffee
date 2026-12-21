@@ -21,7 +21,7 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
 
   await page.goto(`${BASE}/`, { waitUntil: "load" });
   log("Home loads", (await page.title()).includes("Maison Coffee"));
-  log("H1 present", (await page.locator("h1").first().textContent())?.includes("clouds"));
+  log("H1 present", (await page.locator("h1").first().textContent())?.includes("Northwest Vietnam"));
 
   // Add to cart from featured section
   await page.locator('button[aria-label="Add to cart"]').first().click();
@@ -54,7 +54,7 @@ const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromi
   // Vietnamese route
   await page.goto(`${BASE}/vi`, { waitUntil: "load" });
   const viH1 = await page.locator("h1").first().textContent();
-  log("VI home renders Vietnamese h1", viH1?.includes("mây"), `h1=${viH1}`);
+  log("VI home renders Vietnamese h1", viH1?.includes("Tây Bắc"), `h1=${viH1}`);
 
   // Wholesale form validation (submit without network — check required attrs, not full send)
   await page.goto(`${BASE}/#wholesale`, { waitUntil: "load" });
